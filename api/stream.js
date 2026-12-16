@@ -1,0 +1,50 @@
+// GET /api/stream?id=…&from=n — Server-Sent Events with new (encrypted) events as they arrive.
+// Vercel functions are short-lived, so the stream closes after ~25 s and the browser's EventSource
+// reconnects on its own (Last-Event-ID tells us where to continue).
+
+import { checkID, fail, read } from '../lib/session.js';
+
+const WINDOW_MS = 25_000;
+const POLL_MS = 900;
+
+export async function GET(request) {
+  let id, from;
+  try {
+    const q = new URL(request.url).searchParams;
+    id = checkID(q.get('id'));
+    const last = Number(request.headers.get('last-event-id'));
+    from = Number.isFinite(last) && request.headers.get('last-event-id') !== null ? last + 1 : Number(q.get('from') || 0);
+  } catch (e) { return fail(e); }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (text) => controller.enqueue(encoder.encode(text));
+      const started = Date.now();
+      let next = from;
+      send('retry: 500\n\n');
+      try {
+        while (Date.now() - started < WINDOW_MS && !request.signal?.aborted) {
+          const r = await read(id, next);
+          if (r.gone) { send('event: gone\ndata: {}\n\n'); break; }
+          for (const e of r.events) send(`id: ${e.index}\ndata: ${e.blob}\n\n`);
+          next = r.next;
+          if (r.events.length === 0) send(': ping\n\n');
+          await new Promise((res) => setTimeout(res, POLL_MS));
+        }
+      } catch (e) {
+        console.error(e);
+        send('event: error\ndata: {}\n\n');
+      }
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store, no-transform',
+      'X-Accel-Buffering': 'no',
+    },
+  });
+}

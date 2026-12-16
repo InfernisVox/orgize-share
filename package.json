@@ -1,0 +1,11 @@
+{
+  "name": "orgize-share",
+  "private": true,
+  "type": "module",
+  "description": "Gemeinsam kochen mit Orgize: Ende-zu-Ende-verschlüsselte Koch-Sitzungen per Link.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "ORGIZE_SHARE_DEV=1 ORGIZE_SHARE_SECRET=dev-secret-dev-secret-dev-secret-0000 node dev-server.js",
+    "test": "ORGIZE_SHARE_DEV=1 ORGIZE_SHARE_SECRET=dev-secret-dev-secret-dev-secret-0000 node --test test/"
+  }
+}

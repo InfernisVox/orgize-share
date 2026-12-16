@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>Gemeinsam kochen · Orgize</title>
+  <link rel="stylesheet" href="/k.css">
+  <script type="module" src="/k.js"></script>
+</head>
+<body>
+  <main id="app" aria-live="polite">
+    <header class="top">
+      <div class="brand"><span class="logo" aria-hidden="true"></span>Orgize</div>
+      <span id="status" class="pill">Verbinde …</span>
+    </header>
+
+    <section id="message" class="card message" hidden></section>
+
+    <section id="recipe" hidden>
+      <h1 id="title"></h1>
+      <p id="meta" class="muted"></p>
+      <p id="people" class="muted small"></p>
+
+      <div class="grid">
+        <div class="card">
+          <div class="row">
+            <h2>Zutaten</h2>
+            <div class="stepper" role="group" aria-label="Portionen">
+              <button id="less" type="button" aria-label="Weniger Portionen">−</button>
+              <span id="servings"></span>
+              <button id="more" type="button" aria-label="Mehr Portionen">+</button>
+            </div>
+          </div>
+          <ul id="ingredients" class="ingredients"></ul>
+        </div>
+
+        <div class="card">
+          <div class="row"><h2>Schritte</h2><span id="progress" class="muted small"></span></div>
+          <ol id="steps" class="steps"></ol>
+        </div>
+      </div>
+
+      <label class="name">
+        <span>Dein Name</span>
+        <input id="name" maxlength="40" autocomplete="nickname" placeholder="optional, z. B. Lena">
+      </label>
+    </section>
+
+    <footer class="muted small">
+      Ende-zu-Ende verschlüsselt: Der Schlüssel steht nur im Link, der Server sieht keine Inhalte.
+      Die Sitzung endet nach 24 Stunden.
+    </footer>
+  </main>
+</body>
+</html>

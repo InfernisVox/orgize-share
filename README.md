@@ -1,0 +1,35 @@
+# orgize-share
+
+„Gemeinsam kochen“ für [Orgize](https://github.com/InfernisVox/orgize): Orgize erzeugt einen Link zu einem Rezept, Freunde öffnen ihn im Browser, sehen Zutaten und Schritte und haken live mit. Keine App, kein Konto.
+
+## Sicherheit
+
+- **Ende-zu-Ende verschlüsselt** (AES-256-GCM). Der Schlüssel steht nur im Link hinter dem `#`. Browser schicken diesen Teil nie an den Server, also sehen Vercel und Upstash nur verschlüsselte Einträge.
+- **Nur Orgize** kann Sitzungen anlegen und beenden: Dafür braucht es `ORGIZE_SHARE_SECRET`. Freunde können nur Einträge an eine bestehende Sitzung anhängen.
+- **Sitzungen verfallen nach 24 Stunden** oder sofort mit „Beenden“ in Orgize. Höchstens 3000 Einträge je Sitzung, Größen sind begrenzt.
+- **Strenge Header**: Content-Security-Policy ohne Fremdquellen, kein Referrer, `noindex`, kein Einbetten in fremde Seiten. Alle Texte werden als Text eingesetzt, nie als HTML.
+- Keine Abhängigkeiten (kein `npm install`), Redis über die REST-API von Upstash.
+
+## Einrichten (einmal)
+
+1. In Vercel **Add New → Project** und dieses Repo importieren. Framework „Other“, keine Build-Einstellungen.
+2. Im Projekt unter **Storage → Upstash for Redis** (Marketplace, Gratis-Tarif) eine Datenbank anlegen und mit dem Projekt verbinden. Vercel setzt `KV_REST_API_URL` und `KV_REST_API_TOKEN` selbst.
+3. In Orgize unter **Einstellungen → Gemeinsam kochen** den geheimen Schlüssel kopieren und in Vercel unter **Settings → Environment Variables** als `ORGIZE_SHARE_SECRET` speichern. Danach **Redeploy**.
+4. Die Adresse des Projekts (z. B. `https://orgize-share.vercel.app`) in Orgize eintragen und **Prüfen** klicken.
+
+## Aufbau
+
+| Pfad | Zweck |
+|---|---|
+| `public/k.html`, `k.js`, `k.css` | Seite für Freunde: `/k/<id>#<schlüssel>` |
+| `public/crypto.js` | Verschlüsselung und Sitzungszustand (auch in den Tests) |
+| `api/session.js` | `GET` lesen, `POST` anhängen bzw. anlegen (nur Orgize), `DELETE` beenden (nur Orgize) |
+| `api/stream.js` | Server-Sent Events mit neuen Einträgen, schließt nach ~25 s, der Browser verbindet neu |
+| `lib/` | Speicher (Upstash REST) und Prüfungen |
+
+## Lokal testen
+
+```bash
+npm test        # Server und Verschlüsselung
+npm run dev     # http://127.0.0.1:8787 mit Speicher im Arbeitsspeicher
+```
