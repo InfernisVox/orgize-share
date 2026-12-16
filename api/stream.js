@@ -5,7 +5,8 @@
 import { authorize, checkID, fail, read } from '../lib/session.js';
 
 const WINDOW_MS = 25_000;
-const POLL_MS = 900;
+const POLL_MS = 1200;
+const GONE_EVERY = 8;   // check whether the session still exists every ~10 s (and at the start)
 
 export async function GET(request) {
   let id, from;
@@ -25,10 +26,11 @@ export async function GET(request) {
       const send = (text) => controller.enqueue(encoder.encode(text));
       const started = Date.now();
       let next = from;
-      send('retry: 500\n\n');
+      let round = 0;
+      send('retry: 1000\n\n');
       try {
         while (Date.now() - started < WINDOW_MS && !request.signal?.aborted) {
-          const r = await read(id, next);
+          const r = await read(id, next, { checkGone: round++ % GONE_EVERY === 0 });
           if (r.gone) { send('event: gone\ndata: {}\n\n'); break; }
           for (const e of r.events) send(`id: ${e.index}\ndata: ${e.blob}\n\n`);
           next = r.next;

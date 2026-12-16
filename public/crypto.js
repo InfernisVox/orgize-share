@@ -49,7 +49,7 @@ export function emptyState() {
 export function apply(state, e) {
   if (!e || typeof e !== 'object') return state;
   const by = str(e.by, 40).trim();
-  if (by && !state.people.includes(by)) state.people.push(by);
+  if (by && !state.people.includes(by) && state.people.length < 20) state.people.push(by);
   switch (e.t) {
     case 'recipe': {
       if (state.recipe) break; // only the first recipe counts
@@ -81,9 +81,8 @@ export function apply(state, e) {
       if (n !== null && n >= 1 && n <= 99) state.servings = Math.round(n);
       break;
     }
-    case 'end':
-      state.ended = true;
-      break;
+    // There is deliberately no 'end' event: every participant holds the key and could forge one.
+    // A session ends only when Orgize deletes it on the server (the stream then says "gone").
     default:
       break;
   }

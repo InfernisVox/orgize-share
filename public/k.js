@@ -5,7 +5,16 @@ import { apply, emptyState, importKey, ingredientLine, open, seal } from './cryp
 
 const $ = (id) => document.getElementById(id);
 const id = location.pathname.split('/').filter(Boolean)[1] || '';
-const keyText = location.hash.slice(1);
+// The key arrives in the #fragment. Move it into this tab's sessionStorage and remove it from the
+// address bar, so a forwarded or screenshotted address no longer carries it (reload still works).
+const KEY_STORE = `orgize-key-${id}`;
+let keyText = location.hash.slice(1);
+if (keyText) {
+  try { sessionStorage.setItem(KEY_STORE, keyText); } catch {}
+  history.replaceState(null, '', location.pathname);
+} else {
+  try { keyText = sessionStorage.getItem(KEY_STORE) || ''; } catch {}
+}
 
 let key;
 let state = emptyState();
@@ -126,10 +135,14 @@ function render() {
 $('less').addEventListener('click', () => send({ t: 'servings', n: state.servings - 1 }));
 $('more').addEventListener('click', () => send({ t: 'servings', n: state.servings + 1 }));
 
+let nextIndex = 0;
 function listen(from) {
+  source?.close();
+  nextIndex = from;
   source = new EventSource(`/api/stream?id=${encodeURIComponent(id)}&from=${from}`);
   source.onopen = () => { if (!state.ended) status('Live', 'live'); };
   source.onmessage = async (ev) => {
+    nextIndex = Math.max(nextIndex, Number(ev.lastEventId) + 1);
     await handle(Number(ev.lastEventId), ev.data);
     render();
   };
@@ -170,6 +183,13 @@ async function start() {
   listen(data.next);
   if (myName()) send({ t: 'hello' });
 }
+
+// No live connection while the tab is in the background (saves server requests); catch up when back.
+document.addEventListener('visibilitychange', () => {
+  if (!source || state.ended) return;
+  if (document.hidden) { source.close(); status('Pausiert', 'off'); }
+  else listen(nextIndex);
+});
 
 // ---- password ----
 

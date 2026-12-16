@@ -151,7 +151,9 @@ test('state ignores malformed events and clamps values', () => {
   assert.equal(ingredientLine({ text: '1,5 EL Öl', amount: 1.5, unit: 'EL', name: 'Öl' }, 2, 3), '2,25 EL Öl');
   assert.equal(ingredientLine(s.recipe.ingredients[1], 2, 4), 'Pfeffer');
   apply(s, { t: 'end' });
-  assert.equal(s.ended, true);
+  assert.equal(s.ended, false, 'participants cannot end the session');
+  for (let i = 0; i < 40; i++) apply(s, { t: 'hello', by: `Gast ${i}` });
+  assert.equal(s.people.length, 20);
 });
 
 test('wrong passwords count, lock after 10, a new password unlocks', async () => {

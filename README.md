@@ -8,6 +8,9 @@
 - **6-stelliges Passwort** zusätzlich zum Link: Ohne es liefert der Server nichts aus, auch nichts Verschlüsseltes. Es gilt 30 Minuten, nach 10 Fehlversuchen ist es gesperrt. Wer sich angemeldet hat, bekommt ein HttpOnly-Cookie und bleibt für die Sitzung drin. Gespeichert wird nur ein mit `ORGIZE_SHARE_SECRET` verschlüsselter Hash.
 - **Nur Orgize** kann Sitzungen anlegen und beenden: Dafür braucht es `ORGIZE_SHARE_SECRET`. Freunde können nur Einträge an eine bestehende Sitzung anhängen.
 - **Sitzungen verfallen nach 24 Stunden** oder sofort mit „Beenden“ in Orgize. Höchstens 3000 Einträge je Sitzung, Größen sind begrenzt.
+- **Nur Orgize beendet Sitzungen.** Teilnehmer haben alle denselben Schlüssel; Nachrichten wie „beenden“ aus dem Verlauf werden deshalb ignoriert.
+- **Schlüssel raus aus der Adresszeile:** Die Seite legt ihn nach dem Öffnen in den Speicher des Tabs und entfernt ihn aus der Adresse. Eine weitergeleitete Adresse ist damit nutzlos.
+- **Sparsam:** Der Live-Kanal fragt den Speicher etwa einmal pro Sekunde ab und pausiert, solange der Tab im Hintergrund ist.
 - **Strenge Header**: Content-Security-Policy ohne Fremdquellen, kein Referrer, `noindex`, kein Einbetten in fremde Seiten. Alle Texte werden als Text eingesetzt, nie als HTML.
 - Keine Abhängigkeiten (kein `npm install`), Redis über die REST-API von Upstash.
 
@@ -35,3 +38,9 @@
 npm test        # Server und Verschlüsselung
 npm run dev     # http://127.0.0.1:8787 mit Speicher im Arbeitsspeicher
 ```
+
+## Grenzen (bewusst)
+
+- Alle Teilnehmer teilen einen Schlüssel: Wer mitkocht, könnte Haken unter fremdem Namen setzen.
+- Wer Zugriff auf dein Vercel-Konto hat, könnte die Seite austauschen und so Schlüssel abgreifen. Schütze das Konto mit Zwei-Faktor-Anmeldung.
+- Wer Link und Passwort hat, kann mit 10 falschen Versuchen das Passwort sperren; „Neues Passwort“ in Orgize hebt das auf.
