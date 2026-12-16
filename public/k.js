@@ -92,7 +92,7 @@ function render() {
   document.title = `${r.title} · Gemeinsam kochen`;
   $('title').textContent = r.title;
   $('meta').textContent = [r.minutes ? `${r.minutes} min` : '', `${r.steps.length} Schritte`].filter(Boolean).join(' · ');
-  $('people').textContent = state.people.length ? `Dabei: ${state.people.join(', ')}` : '';
+  $('people').textContent = state.people.length ? `Dabei: ${state.people.map((n) => `${avatar(n)} ${n}`).join('  ')}` : '';
   $('servings').textContent = `${state.servings} ${state.servings === 1 ? 'Portion' : 'Portionen'}`;
   $('less').disabled = state.ended || state.servings <= 1;
   $('more').disabled = state.ended || state.servings >= 99;
@@ -241,3 +241,11 @@ $('login').addEventListener('submit', async (ev) => {
 });
 
 start();
+
+// Same animal as in Orgize (FNV-1a over the lower-cased name).
+function avatar(name) {
+  const animals = ['🐸', '🐭', '🦊', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐵', '🐧', '🐙', '🦉', '🐢', '🦔', '🐰'];
+  let h = 2166136261;
+  for (const b of new TextEncoder().encode(name.toLowerCase())) h = Math.imul(h ^ b, 16777619) >>> 0;
+  return animals[h % animals.length];
+}
