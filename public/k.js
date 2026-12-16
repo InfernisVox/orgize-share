@@ -61,6 +61,9 @@ async function send(event) {
     render();
   } else if (res.status === 404) {
     gone();
+  } else if (res.status === 401) {
+    source?.close();
+    showLogin(await res.json().catch(() => ({})));
   }
 }
 
@@ -148,7 +151,9 @@ async function start() {
     return;
   }
   const res = await fetch(`/api/session?id=${encodeURIComponent(id)}&from=0`);
+  if (res.status === 401) { showLogin(await res.json().catch(() => ({}))); return; }
   const data = res.ok ? await res.json() : { gone: true, events: [] };
+  $('login').hidden = true;
   if (data.gone) {
     status('Beendet', 'off');
     message('Link abgelaufen', 'Diese Koch-Sitzung ist beendet oder älter als 24 Stunden.');
@@ -165,5 +170,54 @@ async function start() {
   listen(data.next);
   if (myName()) send({ t: 'hello' });
 }
+
+// ---- password ----
+
+function loginError(text) {
+  const el = $('pin-error');
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function showLogin(info = {}) {
+  $('recipe').hidden = true;
+  $('message').hidden = true;
+  $('login').hidden = false;
+  status('Passwort', 'off');
+  if (info.locked) loginError('Zu viele falsche Versuche. Bitte um ein neues Passwort.');
+  else if (info.expired) loginError('Das Passwort ist abgelaufen. Bitte um ein neues.');
+  $('pin').focus();
+}
+
+$('pin').addEventListener('input', () => {
+  const digits = $('pin').value.replace(/\D/g, '').slice(0, 6);
+  $('pin').value = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+  loginError('');
+});
+
+$('login').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const pin = $('pin').value.replace(/\D/g, '');
+  if (pin.length !== 6) { loginError('Das Passwort hat 6 Ziffern.'); return; }
+  $('pin-go').disabled = true;
+  try {
+    const res = await fetch('/api/join', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, pin }),
+    });
+    const info = await res.json().catch(() => ({}));
+    if (res.ok) { $('pin').value = ''; loginError(''); await start(); return; }
+    if (res.status === 401) {
+      loginError(info.locked ? 'Zu viele falsche Versuche. Bitte um ein neues Passwort.'
+        : `Falsches Passwort. Noch ${info.left} ${info.left === 1 ? 'Versuch' : 'Versuche'}.`);
+    } else if (res.status === 410) loginError('Das Passwort ist abgelaufen. Bitte um ein neues.');
+    else if (res.status === 429) loginError('Zu viele falsche Versuche. Bitte um ein neues Passwort.');
+    else if (res.status === 404) { $('login').hidden = true; status('Beendet', 'off'); message('Link abgelaufen', 'Diese Koch-Sitzung ist beendet oder älter als 24 Stunden.'); }
+    else loginError('Das hat nicht geklappt. Bitte noch einmal versuchen.');
+  } catch {
+    loginError('Keine Verbindung. Bitte noch einmal versuchen.');
+  } finally {
+    $('pin-go').disabled = false;
+  }
+});
 
 start();

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import * as session from '../api/session.js';
 import * as stream from '../api/stream.js';
+import * as joinAPI from '../api/join.js';
 import { resetMemory } from '../lib/store.js';
+import { clock } from '../lib/session.js';
 import { apply, b64u, emptyState, importKey, ingredientLine, open, seal } from '../public/crypto.js';
 
 const SECRET = process.env.ORGIZE_SHARE_SECRET;
@@ -11,14 +13,22 @@ const base = 'http://local.test';
 const newID = () => b64u.encode(randomBytes(16));
 const newKey = () => b64u.encode(randomBytes(32));
 
-function post(body, auth) {
+const PIN = '482913';
+function post(body, auth, cookie) {
   return session.POST(new Request(`${base}/api/session`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}), ...(cookie ? { Cookie: cookie } : {}) },
     body: JSON.stringify(body),
   }));
 }
-const get = (id, from = 0) => session.GET(new Request(`${base}/api/session?id=${id}&from=${from}`));
+const get = (id, from = 0, cookie) => session.GET(new Request(`${base}/api/session?id=${id}&from=${from}`, { headers: cookie ? { Cookie: cookie } : {} }));
+const ownerGet = (id) => session.GET(new Request(`${base}/api/session?id=${id}`, { headers: { Authorization: `Bearer ${SECRET}` } }));
+const createSession = async (id, blob, pin = PIN) => post({ id, blob, pin, create: true }, SECRET);
+async function join(id, pin) {
+  const res = await joinAPI.POST(new Request(`${base}/api/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, pin }) }));
+  const set = res.headers.get('set-cookie');
+  return { res, cookie: set ? set.split(';')[0] : null, set };
+}
 
 const recipe = { t: 'recipe', recipe: { title: 'Carbonara', servings: 2, minutes: 25,
   ingredients: [{ text: '200 g Spaghetti', amount: 200, unit: 'g', name: 'Spaghetti' }, { text: 'Pfeffer', amount: null, unit: '', name: 'Pfeffer' }],
@@ -38,17 +48,28 @@ test('encrypt and decrypt round trip', async () => {
 test('only the owner can create; friends can append; everyone reads', async () => {
   const id = newID(); const key = await importKey(newKey());
   const first = await seal(key, recipe);
-  assert.equal((await post({ id, blob: first, create: true })).status, 401);
-  assert.equal((await post({ id, blob: first, create: true }, 'wrong-secret-wrong-secret-wrong-secret')).status, 401);
-  assert.equal((await post({ id, blob: first, create: true }, SECRET)).status, 201);
-  assert.equal((await post({ id, blob: first, create: true }, SECRET)).status, 409);
+  assert.equal((await post({ id, blob: first, pin: PIN, create: true })).status, 401);
+  assert.equal((await post({ id, blob: first, pin: PIN, create: true }, 'wrong-secret-wrong-secret-wrong-secret')).status, 401);
+  assert.equal((await post({ id, blob: first, create: true }, SECRET)).status, 400, 'password required');
+  assert.equal((await createSession(id, first)).status, 201);
+  assert.equal((await createSession(id, first)).status, 409);
 
+  // Without the password nothing is readable or writable.
+  const locked = await get(id);
+  assert.equal(locked.status, 401);
+  assert.equal((await locked.json()).password, true);
   const tick = await seal(key, { t: 'step', i: 1, done: true, by: 'Lena' });
-  const res = await post({ id, blob: tick });
+  assert.equal((await post({ id, blob: tick })).status, 401);
+
+  const { res: joined, cookie, set } = await join(id, PIN);
+  assert.equal(joined.status, 200);
+  assert.match(set, /HttpOnly/); assert.match(set, /SameSite=Strict/); assert.match(set, /Path=\/api/);
+  const res = await post({ id, blob: tick }, null, cookie);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { index: 1 });
+  assert.equal((await post({ id, blob: tick }, null, `${cookie.split('=')[0]}=${'A'.repeat(43)}`)).status, 401, 'forged cookie');
 
-  const data = await (await get(id)).json();
+  const data = await (await get(id, 0, cookie)).json();
   assert.equal(data.gone, false);
   assert.equal(data.events.length, 2);
   assert.equal(data.next, 2);
@@ -58,7 +79,7 @@ test('only the owner can create; friends can append; everyone reads', async () =
   assert.deepEqual(state.doneBy, ['', 'Lena', '']);
   assert.deepEqual(state.people, ['Lena']);
 
-  const later = await (await get(id, 1)).json();
+  const later = await (await get(id, 1, cookie)).json();
   assert.equal(later.events.length, 1);
   assert.equal(later.events[0].index, 1);
 });
@@ -70,32 +91,37 @@ test('rejects bad ids, bad payloads, unknown sessions and oversized ticks', asyn
   assert.equal((await post({ id: newID(), blob: '<script>alert(1)</script>' })).status, 400);
   assert.equal((await post({ id: newID(), blob: tick })).status, 404);
   const id = newID();
-  await post({ id, blob: await seal(key, recipe), create: true }, SECRET);
-  assert.equal((await post({ id, blob: 'A'.repeat(5000) })).status, 413);
+  await createSession(id, await seal(key, recipe));
+  assert.equal((await post({ id, blob: 'A'.repeat(5000) }, SECRET)).status, 413);
+  assert.equal((await createSession(newID(), await seal(key, recipe), '12345')).status, 400);
   assert.equal((await get('../etc')).status, 400);
 });
 
 test('owner can end the session; then it is gone', async () => {
   const id = newID(); const key = await importKey(newKey());
-  await post({ id, blob: await seal(key, recipe), create: true }, SECRET);
+  await createSession(id, await seal(key, recipe));
   const del = (auth) => session.DELETE(new Request(`${base}/api/session?id=${id}`, { method: 'DELETE', headers: auth ? { Authorization: `Bearer ${auth}` } : {} }));
   assert.equal((await del()).status, 401);
   assert.equal((await del(SECRET)).status, 200);
   assert.equal((await get(id)).status, 200);
   assert.equal((await (await get(id)).json()).gone, true);
-  assert.equal((await post({ id, blob: await seal(key, { t: 'step', i: 0, done: true }) })).status, 404);
+  assert.equal((await post({ id, blob: await seal(key, { t: 'step', i: 0, done: true }) }, SECRET)).status, 404);
+  assert.equal((await join(id, PIN)).res.status, 404);
 });
 
 test('stream delivers new events with ids, and "gone" after the end', async () => {
   const id = newID(); const key = await importKey(newKey());
-  await post({ id, blob: await seal(key, recipe), create: true }, SECRET);
+  await createSession(id, await seal(key, recipe));
+  const denied = await stream.GET(new Request(`${base}/api/stream?id=${id}&from=1`));
+  assert.equal(denied.status, 401);
+  const { cookie } = await join(id, PIN);
   const ac = new AbortController();
-  const res = await stream.GET(new Request(`${base}/api/stream?id=${id}&from=1`, { signal: ac.signal }));
+  const res = await stream.GET(new Request(`${base}/api/stream?id=${id}&from=1`, { signal: ac.signal, headers: { Cookie: cookie } }));
   assert.equal(res.headers.get('content-type'), 'text/event-stream; charset=utf-8');
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let text = '';
-  setTimeout(async () => { await post({ id, blob: await seal(key, { t: 'step', i: 2, done: true }) }); }, 100);
+  setTimeout(async () => { await post({ id, blob: await seal(key, { t: 'step', i: 2, done: true }) }, null, cookie); }, 100);
   setTimeout(() => session.DELETE(new Request(`${base}/api/session?id=${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${SECRET}` } })), 1500);
   while (!text.includes('event: gone')) {
     const { value, done } = await reader.read();
@@ -126,4 +152,45 @@ test('state ignores malformed events and clamps values', () => {
   assert.equal(ingredientLine(s.recipe.ingredients[1], 2, 4), 'Pfeffer');
   apply(s, { t: 'end' });
   assert.equal(s.ended, true);
+});
+
+test('wrong passwords count, lock after 10, a new password unlocks', async () => {
+  const id = newID(); const key = await importKey(newKey());
+  await createSession(id, await seal(key, recipe));
+  const first = await join(id, '000000');
+  assert.equal(first.res.status, 401);
+  assert.equal((await first.res.json()).left, 9);
+  assert.equal(first.cookie, null);
+  assert.equal((await join(id, 'abc')).res.status, 400);
+  for (let i = 0; i < 8; i++) await join(id, '000000');
+  const last = await join(id, '000000');
+  assert.equal((await last.res.json()).locked, true);
+  assert.equal((await join(id, PIN)).res.status, 429, 'even the right one is refused once locked');
+  assert.equal((await (await get(id)).json()).locked, true);
+
+  const renew = (auth) => post({ id, pin: '135790', renewPin: true }, auth);
+  assert.equal((await renew()).status, 401);
+  assert.equal((await renew(SECRET)).status, 200);
+  assert.equal((await join(id, PIN)).res.status, 401, 'old password no longer works');
+  assert.equal((await join(id, '135790')).res.status, 200);
+});
+
+test('a correct join does not use up tries (many friends can join)', async () => {
+  const id = newID(); const key = await importKey(newKey());
+  await createSession(id, await seal(key, recipe));
+  for (let i = 0; i < 15; i++) assert.equal((await join(id, PIN)).res.status, 200);
+});
+
+test('password expires after 30 minutes, joined friends keep access, owner can always read', async (t) => {
+  const id = newID(); const key = await importKey(newKey());
+  await createSession(id, await seal(key, recipe));
+  const { cookie } = await join(id, PIN);
+  const realNow = clock.now;
+  clock.now = () => Date.now() + 31 * 60 * 1000;
+  t.after(() => { clock.now = realNow; });
+  const late = await join(id, PIN);
+  assert.equal(late.res.status, 410);
+  assert.equal((await (await get(id)).json()).expired, true);
+  assert.equal((await get(id, 0, cookie)).status, 200);
+  assert.equal((await ownerGet(id)).status, 200);
 });

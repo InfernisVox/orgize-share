@@ -5,7 +5,8 @@
   "rewrites": [{ "source": "/k/:id", "destination": "/k.html" }],
   "functions": {
     "api/session.js": { "maxDuration": 10 },
-    "api/stream.js": { "maxDuration": 30 }
+    "api/stream.js": { "maxDuration": 30 },
+    "api/join.js": { "maxDuration": 10 }
   },
   "headers": [
     {

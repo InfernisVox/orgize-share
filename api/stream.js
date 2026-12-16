@@ -2,7 +2,7 @@
 // Vercel functions are short-lived, so the stream closes after ~25 s and the browser's EventSource
 // reconnects on its own (Last-Event-ID tells us where to continue).
 
-import { checkID, fail, read } from '../lib/session.js';
+import { authorize, checkID, fail, read } from '../lib/session.js';
 
 const WINDOW_MS = 25_000;
 const POLL_MS = 900;
@@ -13,6 +13,9 @@ export async function GET(request) {
     const q = new URL(request.url).searchParams;
     id = checkID(q.get('id'));
     const last = Number(request.headers.get('last-event-id'));
+    if (!(await authorize(request, id))) {
+      return new Response('event: gone\ndata: {}\n\n', { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' } });
+    }
     from = Number.isFinite(last) && request.headers.get('last-event-id') !== null ? last + 1 : Number(q.get('from') || 0);
   } catch (e) { return fail(e); }
 
