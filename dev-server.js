@@ -6,12 +6,13 @@ import { extname, join, normalize } from 'node:path';
 import * as session from './api/session.js';
 import * as stream from './api/stream.js';
 import * as joinRoute from './api/join.js';
+import * as health from './api/health.js';
 
 const port = Number(process.env.PORT || 8787);
 const root = new URL('./public/', import.meta.url).pathname;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png' };
-const routes = { '/api/session': session, '/api/stream': stream, '/api/join': joinRoute };
+const routes = { '/api/session': session, '/api/stream': stream, '/api/join': joinRoute, '/api/health': health };
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${port}`);
