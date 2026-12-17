@@ -3,10 +3,18 @@
   --accent: #f97316; --accent-soft: #fff1e6; --green: #16a34a;
   --radius: 12px;
   font-family: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  color-scheme: light dark;
+  color-scheme: light;
+}
+/* Dark: chosen with the button (data-theme="dark"), or by the system when nothing was chosen. */
+:root[data-theme="dark"] {
+  --bg: #09090b; --card: #111113; --fg: #fafafa; --muted: #a1a1aa; --border: #27272a; --fill: #18181b; --accent-soft: #2a1608;
+  color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #09090b; --card: #111113; --fg: #fafafa; --muted: #a1a1aa; --border: #27272a; --fill: #18181b; --accent-soft: #2a1608; }
+  :root:not([data-theme]) {
+    --bg: #09090b; --card: #111113; --fg: #fafafa; --muted: #a1a1aa; --border: #27272a; --fill: #18181b; --accent-soft: #2a1608;
+    color-scheme: dark;
+  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -29,42 +37,71 @@ p { margin: 0; line-height: 1.5; }
 
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
 .message { margin-top: 16px; }
-.grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; margin-top: 18px; align-items: start; }
-@media (max-width: 720px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.layout { display: flex; flex-direction: column; gap: 16px; margin-top: 18px; }
+.top-right { display: flex; align-items: center; gap: 8px; }
+.theme { width: 32px; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg);
+  font-size: 15px; line-height: 1; cursor: pointer; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 
 .stepper { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .stepper button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font-size: 16px; cursor: pointer; }
 .stepper button:disabled { opacity: .4; cursor: default; }
 
-.ingredients { list-style: none; margin: 0; padding: 0; }
-.ingredients li { padding: 8px 0; border-top: 1px solid var(--border); font-size: 15px; }
+.ingredients { list-style: none; margin: 0; padding: 0; columns: 2 220px; column-gap: 28px; }
+.ingredients li { padding: 8px 0; border-top: 1px solid var(--border); font-size: 15px; break-inside: avoid; }
 .ingredients li:first-child { border-top: 0; }
 
-.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
-.steps li { display: flex; gap: 12px; padding: 12px; border-radius: 10px; align-items: flex-start; transition: background .2s; }
-.steps li.current { background: var(--accent-soft); }
-.steps li.done p { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
-.steps p { font-size: 16px; }
-.check { flex: none; width: 26px; height: 26px; margin-top: 1px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--card); cursor: pointer; display: grid; place-items: center; }
-.check[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
-.check[aria-pressed="true"]::after { content: ""; width: 10px; height: 6px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) translate(1px, -1px); }
-.check:disabled { cursor: default; }
-.steps li { position: relative; }
-.steps li > div { flex: 1; min-width: 0; }
-.stamp { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; margin-left: 4px;
-  border: 1.6px dashed var(--green); border-radius: 6px; color: var(--green); background: var(--card);
-  font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
-  transform: rotate(-7deg); max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
-.stamp .animal { font-size: 15px; letter-spacing: 0; }
-.stamp.fresh { animation: stamp .32s cubic-bezier(.2, 1.6, .4, 1) both; }
-@keyframes stamp { from { transform: rotate(-7deg) scale(1.9); opacity: 0; } to { transform: rotate(-7deg) scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .stamp.fresh, .chip.fresh { animation: none; } }
-/* Phones: the stamp sits under the step text instead of beside it. */
-@media (max-width: 520px) {
-  .steps li { flex-wrap: wrap; }
-  .steps li > div { flex-basis: calc(100% - 38px); }
-  .stamp { margin: 6px 0 2px 38px; max-width: calc(100% - 38px); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+/* One step like in Orgize: number · ingredients (210 px) · line · what to do. The whole card ticks. */
+.card-button { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid;
+  grid-template-columns: 32px 210px 1px minmax(0, 1fr); gap: 16px; align-items: start; padding: 16px;
+  border-radius: var(--radius); border: 1px solid var(--border); background: color-mix(in srgb, var(--fg) 3.5%, transparent);
+  transition: background .15s, border-color .15s, opacity .2s; }
+.card-button:hover { background: var(--fill); }
+.card-button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+.card-button:disabled { cursor: default; }
+.plain .card-button { grid-template-columns: 32px minmax(0, 1fr); }
+.step.current .card-button { background: var(--accent-soft); border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.step.done .card-button { background: var(--card); opacity: .7; }
+
+.num { width: 32px; height: 32px; border-radius: 9px; background: var(--fill); color: var(--muted); display: grid; place-items: center;
+  font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.step.current .num { background: var(--accent); color: #fff; }
+.step.done .num { background: var(--accent); border-radius: 50%; }
+.tick { width: 12px; height: 7px; border-left: 2.2px solid #fff; border-bottom: 2.2px solid #fff; transform: translateY(-2px) rotate(-45deg); }
+
+.ings { display: flex; flex-direction: column; gap: 7px; padding-top: 5px; }
+.ing { display: flex; flex-direction: column; gap: 1px; font-size: 14px; }
+.ing b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ing .note { font-size: 12.5px; color: var(--muted); }
+.none { font-size: 14px; color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.rule { align-self: stretch; background: var(--border); margin: 2px 0; }
+
+.what { display: flex; flex-direction: column; gap: 6px; padding-top: 5px; min-width: 0; }
+.text, .line { font-size: 15.5px; line-height: 1.45; }
+.lines { display: flex; flex-direction: column; gap: 4px; }
+.line { position: relative; padding-left: 11px; }
+.line::before { content: ""; position: absolute; left: 0; top: .62em; width: 4px; height: 4px; border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 60%, transparent); }
+.step.done .ings, .step.done .text, .step.done .line { color: var(--muted); text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--fill); color: var(--muted); }
+
+/* Who ticked the step: small, under it, with their animal. */
+.by { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.by .animal { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--fill); font-size: 11px; }
+.by.fresh { animation: fade .25s ease-out both; }
+@keyframes fade { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .by.fresh, .chip.fresh { animation: none; } }
+
+/* Phones: ingredients above the text, both beside the number. */
+@media (max-width: 600px) {
+  .card-button { grid-template-columns: 32px minmax(0, 1fr); gap: 10px 12px; padding: 12px; }
+  .ings, .what { grid-column: 2; }
+  .rule { display: none; }
+  .ings { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .ings:has(.none) { display: none; }
 }
 
 .people-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; }

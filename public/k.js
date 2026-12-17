@@ -1,7 +1,7 @@
 // The page friends open: /k/<session id>#<key>. Decrypts the recipe, shows it, and keeps the
 // steps and servings in sync with everyone else (Server-Sent Events). All text goes in via
 // textContent, never as HTML.
-import { apply, avatar, emptyState, importKey, ingredientLine, open, randomName, seal } from './crypto.js';
+import { apply, avatar, duration, emptyState, importKey, ingredientLine, open, randomName, scaledAmount, seal } from './crypto.js';
 
 const $ = (id) => document.getElementById(id);
 const id = location.pathname.split('/').filter(Boolean)[1] || '';
@@ -25,15 +25,23 @@ let source;
 // It can be changed below the recipe; a reload keeps it (sessionStorage, per session).
 const NAME_KEY = `orgize-name-${id}`;
 const nameInput = $('name');
+const shown = new Set(); // people chips already shown (new ones pop in)
+const fresh = new Set(); // ticks seen being made here (their name line fades in)
 let name = '';
 try { name = sessionStorage.getItem(NAME_KEY) || ''; } catch {}
 nameInput.value = name;
 function setName(value, announce = true) {
+  const old = name;
   name = value.trim().slice(0, 40);
   nameInput.value = name;
   try { sessionStorage.setItem(NAME_KEY, name); } catch {}
+  if (old && old !== name) {
+    // Show the rename right away; the others get it through `was`.
+    apply(state, { t: 'hello', by: name, was: old });
+    shown.add(name);
+  }
   render();
-  if (name && announce) send({ t: 'hello' });
+  if (name && announce) send(old && old !== name ? { t: 'hello', was: old } : { t: 'hello' });
 }
 nameInput.addEventListener('change', () => setName(nameInput.value || randomName(state.people)));
 $('reroll').addEventListener('click', () => setName(randomName(state.people)));
@@ -58,7 +66,9 @@ async function handle(index, blob) {
   if (seen.has(index)) return;
   seen.add(index);
   try {
-    apply(state, await open(key, blob));
+    const e = await open(key, blob);
+    if (live && e?.t === 'step' && e.done === true && Number.isInteger(e.i)) fresh.add(e.i);
+    apply(state, e);
   } catch {
     // Not decryptable with our key: ignore (someone without the key cannot forge events).
   }
@@ -91,8 +101,6 @@ function gone() {
   render();
 }
 
-const stamped = new Set();
-const shown = new Set();
 
 function renderPeople() {
   const list = $('people');
@@ -112,6 +120,82 @@ function renderPeople() {
   }));
   $('people-count').textContent = names.length === 1 ? '1 Person dabei' : `${names.length} Personen dabei`;
 }
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+/** One step like in Orgize: number (tick) · the ingredients it needs · what to do. The whole card ticks. */
+function stepCard(r, i, current) {
+  const done = state.done[i];
+  const layout = r.layout[i];
+  const li = el('li', `step${done ? ' done' : current ? ' current' : ''}`);
+  const card = el('button', 'card-button');
+  card.type = 'button';
+  card.disabled = state.ended;
+  card.setAttribute('aria-pressed', String(done));
+  card.setAttribute('aria-label', `Schritt ${i + 1}: ${text(r, i)} – ${done ? 'als nicht erledigt markieren' : 'abhaken'}`);
+  card.addEventListener('click', () => {
+    state.done[i] = !state.done[i]; // optimistic
+    state.doneBy[i] = state.done[i] ? myName() : '';
+    if (state.done[i]) fresh.add(i);
+    render();
+    send({ t: 'step', i, done: state.done[i] });
+  });
+
+  const num = el('span', 'num');
+  if (done) num.append(el('span', 'tick')); else num.textContent = String(i + 1);
+  card.append(num);
+
+  if (r.hasLayout) {
+    const ings = el('span', 'ings');
+    if (!layout.ings.length) ings.append(el('span', 'none', '–'));
+    for (const k of layout.ings) {
+      const ing = r.ingredients[k];
+      const row = el('span', 'ing');
+      const line = el('span', 'ing-line');
+      const amount = scaledAmount(ing, r.servings, state.servings);
+      if (amount) line.append(el('b', '', amount), ' ');
+      line.append(ing.name || ing.text);
+      row.append(line);
+      if (ing.note) row.append(el('span', 'note', ing.note));
+      ings.append(row);
+    }
+    card.append(ings, el('span', 'rule'));
+  }
+
+  const what = el('span', 'what');
+  if (layout.lines.length > 1) {
+    const list = el('span', 'lines');
+    for (const l of layout.lines) list.append(el('span', 'line', l));
+    what.append(list);
+  } else {
+    what.append(el('span', 'text', layout.lines[0]));
+  }
+  if (layout.minutes || layout.passive) {
+    const badges = el('span', 'badges');
+    if (layout.minutes) badges.append(el('span', 'badge', `⏱ ${duration(layout.minutes)}`));
+    if (layout.passive) badges.append(el('span', 'badge', '⏳ läuft nebenbei'));
+    what.append(badges);
+  }
+  // Who ticked it: small, under the step, with their animal.
+  if (done && state.doneBy[i]) {
+    const by = state.doneBy[i];
+    const who = el('span', `by${fresh.has(i) ? ' fresh' : ''}`);
+    who.title = `Abgehakt von ${by}`;
+    who.append(el('span', 'animal', avatar(by)), el('span', '', by === myName() ? `${by} (du)` : by));
+    what.append(who);
+  }
+  fresh.delete(i);
+  card.append(what);
+  li.append(card);
+  return li;
+}
+
+const text = (r, i) => r.layout[i].lines.join(' · ');
 
 function render() {
   const r = state.recipe;
@@ -134,37 +218,8 @@ function render() {
   }));
 
   const next = state.done.indexOf(false);
-  $('steps').replaceChildren(...r.steps.map((text, i) => {
-    const li = document.createElement('li');
-    li.className = state.done[i] ? 'done' : i === next ? 'current' : '';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'check';
-    button.disabled = state.ended;
-    button.setAttribute('aria-pressed', String(state.done[i]));
-    button.setAttribute('aria-label', `Schritt ${i + 1} ${state.done[i] ? 'nicht erledigt' : 'erledigt'}`);
-    button.addEventListener('click', () => {
-      state.done[i] = !state.done[i]; // optimistic
-      render();
-      send({ t: 'step', i, done: state.done[i] });
-    });
-    const body = document.createElement('div');
-    const p = document.createElement('p'); p.textContent = text;
-    body.append(p);
-    li.append(button, body);
-    if (state.done[i] && state.doneBy[i]) {
-      const by = state.doneBy[i];
-      const stamp = document.createElement('span');
-      stamp.className = `stamp${stamped.has(`${i}:${by}`) ? '' : ' fresh'}`;
-      stamped.add(`${i}:${by}`);
-      stamp.title = `Abgehakt von ${by}`;
-      const a = document.createElement('span'); a.className = 'animal'; a.textContent = avatar(by);
-      const n = document.createElement('span'); n.textContent = by === myName() ? `${by} (du)` : by;
-      stamp.append(a, n);
-      li.append(stamp);
-    }
-    return li;
-  }));
+  $('steps').classList.toggle('plain', !r.hasLayout);
+  $('steps').replaceChildren(...r.steps.map((text, i) => stepCard(r, i, i === next)));
   const n = state.done.filter(Boolean).length;
   $('progress').textContent = `${n} / ${r.steps.length}`;
 }
@@ -173,6 +228,7 @@ $('less').addEventListener('click', () => send({ t: 'servings', n: state.serving
 $('more').addEventListener('click', () => send({ t: 'servings', n: state.servings + 1 }));
 
 let nextIndex = 0;
+let live = false; // after the first load: new ticks animate
 function listen(from) {
   source?.close();
   nextIndex = from;
@@ -217,6 +273,7 @@ async function start() {
   }
   render();
   if (state.ended) { gone(); return; }
+  live = true;
   listen(data.next);
   if (!name) setName(randomName(state.people), false);
   render();

@@ -148,7 +148,7 @@ test('state ignores malformed events and clamps values', () => {
   assert.deepEqual(s.done, [true, false, false]);
   assert.equal(s.servings, 4);
   assert.equal(ingredientLine(s.recipe.ingredients[0], 2, 4), '400 g Spaghetti');
-  assert.equal(ingredientLine({ text: '1,5 EL Öl', amount: 1.5, unit: 'EL', name: 'Öl' }, 2, 3), '2,25 EL Öl');
+  assert.equal(ingredientLine({ text: '1,5 EL Öl', amount: 1.5, unit: 'EL', name: 'Öl' }, 2, 3), '2 ¼ EL Öl'); // like Orgize: fractions
   assert.equal(ingredientLine(s.recipe.ingredients[1], 2, 4), 'Pfeffer');
   apply(s, { t: 'end' });
   assert.equal(s.ended, false, 'participants cannot end the session');
@@ -209,4 +209,35 @@ test('random names carry their animal, same table as Orgize', async () => {
   assert.equal(avatar('Gemütliches Faultier'), '🦥');
   assert.equal(avatar('Lena'), avatar('lena'));
   assert.notEqual(randomName(['x']), 'x');
+});
+
+test('step layout like in Orgize, with fallback for older versions', () => {
+  const s = emptyState();
+  apply(s, { t: 'recipe', recipe: {
+    title: 'Pasta', servings: 2,
+    ingredients: [{ text: '200 g Nudeln', amount: 200, unit: 'g', name: 'Nudeln', note: 'kurz' }, { text: 'Salz', name: 'Salz' }],
+    steps: ['Wasser kochen. Nudeln garen.', 'Abgießen'],
+    stepDetails: [{ ings: [0, 1, 7, -1, 'x', 0], lines: ['Wasser kochen', 'Nudeln garen'], minutes: 10 }, { ings: [], lines: [], passive: true }],
+  } });
+  assert.equal(s.recipe.hasLayout, true);
+  assert.deepEqual(s.recipe.layout[0], { ings: [0, 1], lines: ['Wasser kochen', 'Nudeln garen'], minutes: 10, passive: false });
+  assert.deepEqual(s.recipe.layout[1], { ings: [], lines: ['Abgießen'], minutes: null, passive: true });
+  assert.equal(s.recipe.ingredients[0].note, 'kurz');
+
+  const old = emptyState();
+  apply(old, { t: 'recipe', recipe: { title: 'Alt', servings: 2, steps: ['Eins'] } });
+  assert.equal(old.recipe.hasLayout, false);
+  assert.deepEqual(old.recipe.layout[0].lines, ['Eins']);
+});
+
+test('a new name renames the person instead of adding one', () => {
+  const s = emptyState();
+  apply(s, { t: 'recipe', recipe: { title: 'R', servings: 2, steps: ['a', 'b'] }, by: 'Koch' });
+  apply(s, { t: 'hello', by: 'Flinker Fuchs' });
+  apply(s, { t: 'step', i: 0, done: true, by: 'Flinker Fuchs' });
+  apply(s, { t: 'hello', by: 'Müder Panda', was: 'Flinker Fuchs' });
+  assert.deepEqual(s.people, ['Koch', 'Müder Panda']);
+  assert.equal(s.doneBy[0], 'Müder Panda');
+  apply(s, { t: 'hello', by: 'Koch', was: 'Müder Panda' }); // name already taken: merged
+  assert.deepEqual(s.people, ['Koch']);
 });

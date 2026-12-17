@@ -7,6 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>Gemeinsam kochen · Orgize</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/k.css">
   <script type="module" src="/k.js"></script>
 </head>
@@ -14,7 +15,10 @@
   <main id="app" aria-live="polite">
     <header class="top">
       <div class="brand"><span class="logo" aria-hidden="true"></span>Orgize</div>
-      <span id="status" class="pill">Verbinde …</span>
+      <div class="top-right">
+        <button id="theme" type="button" class="theme" aria-label="Darstellung"></button>
+        <span id="status" class="pill">Verbinde …</span>
+      </div>
     </header>
 
     <section id="message" class="card message" hidden></section>
@@ -36,7 +40,7 @@
         <ul id="people" class="people" aria-label="Wer ist dabei"></ul>
       </div>
 
-      <div class="grid">
+      <div class="layout">
         <div class="card">
           <div class="row">
             <h2>Zutaten</h2>

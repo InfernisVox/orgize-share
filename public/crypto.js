@@ -49,20 +49,49 @@ export function emptyState() {
 export function apply(state, e) {
   if (!e || typeof e !== 'object') return state;
   const by = str(e.by, 40).trim();
+  const was = e.t === 'hello' ? str(e.was, 40).trim() : '';
+  if (by && was && was !== by) {
+    // Same person, new name (e.g. a new random name): rename instead of adding someone.
+    const at = state.people.indexOf(was);
+    if (at >= 0) {
+      if (state.people.includes(by)) state.people.splice(at, 1);
+      else state.people[at] = by;
+    }
+    state.doneBy = state.doneBy.map((n) => (n === was ? by : n));
+  }
   if (by && !state.people.includes(by) && state.people.length < 20) state.people.push(by);
   switch (e.t) {
     case 'recipe': {
       if (state.recipe) break; // only the first recipe counts
       const r = e.recipe || {};
       const steps = Array.isArray(r.steps) ? r.steps.slice(0, 80).map((s) => str(s, 2000)) : [];
+      const ingCount = Array.isArray(r.ingredients) ? Math.min(r.ingredients.length, 120) : 0;
+      // Layout like in Orgize (ingredients per step, short lines). Older Orgize versions send only `steps`.
+      const details = Array.isArray(r.stepDetails) ? r.stepDetails : [];
+      const layout = steps.map((text, i) => {
+        const d = details[i] && typeof details[i] === 'object' ? details[i] : {};
+        const ings = Array.isArray(d.ings)
+          ? [...new Set(d.ings.map(num).filter((n) => n !== null && Number.isInteger(n) && n >= 0 && n < ingCount))].slice(0, 30)
+          : [];
+        const lines = Array.isArray(d.lines) ? d.lines.slice(0, 20).map((l) => str(l, 600)).filter(Boolean) : [];
+        const minutes = num(d.minutes);
+        return {
+          ings, lines: lines.length ? lines : [text],
+          minutes: minutes !== null && minutes > 0 && minutes < 10000 ? Math.round(minutes) : null,
+          passive: d.passive === true,
+        };
+      });
       state.recipe = {
         title: str(r.title, 200) || 'Rezept',
         servings: Math.max(1, Math.min(99, Math.round(num(r.servings) || 2))),
         minutes: num(r.minutes),
         ingredients: (Array.isArray(r.ingredients) ? r.ingredients.slice(0, 120) : []).map((i) => ({
           text: str(i?.text, 300), amount: num(i?.amount), unit: str(i?.unit, 30), name: str(i?.name, 200),
+          note: str(i?.note, 200),
         })),
         steps,
+        layout,
+        hasLayout: details.length > 0,
       };
       state.servings = state.recipe.servings;
       state.done = Array.isArray(e.done) ? steps.map((_, i) => e.done[i] === true) : steps.map(() => false);
@@ -89,13 +118,34 @@ export function apply(state, e) {
   return state;
 }
 
+/** "½", "1 ¾", "250", "1,5" — the same as Orgize (RecipeFormat.amount). */
+export function formatAmount(a) {
+  const fractions = [[0.25, '¼'], [1 / 3, '⅓'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾']];
+  const whole = Math.floor(a);
+  const frac = a - whole;
+  const f = fractions.find(([v]) => Math.abs(v - frac) < 0.04);
+  if (f && a < 10) return whole > 0 ? `${whole} ${f[1]}` : f[1];
+  if (a >= 10) return String(Math.round(a));
+  const r = Math.round(a * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1).replace('.', ',');
+}
+
+/** Amount with unit scaled from the recipe's servings to `servings` ("200 g"), or '' without amount. */
+export function scaledAmount(ing, base, servings) {
+  if (ing.amount === null || !base) return '';
+  return [formatAmount((ing.amount * servings) / base), ing.unit].filter(Boolean).join(' ');
+}
+
 /** "200 g Mehl" scaled from the recipe's servings to `servings`. */
 export function ingredientLine(ing, base, servings) {
-  if (ing.amount === null || !base) return ing.text || ing.name;
-  const v = (ing.amount * servings) / base;
-  const rounded = v >= 10 ? Math.round(v) : Math.round(v * 4) / 4;
-  const amount = String(rounded).replace('.', ',');
-  return [amount, ing.unit, ing.name].filter(Boolean).join(' ');
+  const amount = scaledAmount(ing, base, servings);
+  if (!amount) return ing.text || ing.name;
+  return [amount, ing.name].filter(Boolean).join(' ');
+}
+
+/** "1 h 15 min" / "25 min". */
+export function duration(m) {
+  return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 }
 
 // ---- names and animals (same tables as ShareAvatar in Orgize) ----
