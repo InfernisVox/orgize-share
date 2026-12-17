@@ -30,7 +30,7 @@ p { margin: 0; line-height: 1.5; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
 .message { margin-top: 16px; }
 .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; margin-top: 18px; align-items: start; }
-@media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 
 .stepper { display: flex; align-items: center; gap: 8px; font-size: 14px; }
@@ -50,9 +50,35 @@ p { margin: 0; line-height: 1.5; }
 .check[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
 .check[aria-pressed="true"]::after { content: ""; width: 10px; height: 6px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) translate(1px, -1px); }
 .check:disabled { cursor: default; }
-.who { display: inline-block; margin-top: 4px; font-size: 12px; color: var(--green); }
+.steps li { position: relative; }
+.steps li > div { flex: 1; min-width: 0; }
+.stamp { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; margin-left: 4px;
+  border: 1.6px dashed var(--green); border-radius: 6px; color: var(--green); background: var(--card);
+  font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+  transform: rotate(-7deg); max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
+.stamp .animal { font-size: 15px; letter-spacing: 0; }
+.stamp.fresh { animation: stamp .32s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes stamp { from { transform: rotate(-7deg) scale(1.9); opacity: 0; } to { transform: rotate(-7deg) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .stamp.fresh, .chip.fresh { animation: none; } }
+/* Phones: the stamp sits under the step text instead of beside it. */
+@media (max-width: 520px) {
+  .steps li { flex-wrap: wrap; }
+  .steps li > div { flex-basis: calc(100% - 38px); }
+  .stamp { margin: 6px 0 2px 38px; max-width: calc(100% - 38px); }
+}
 
-.name { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 14px; color: var(--muted); }
+.people-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; }
+.people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 4px; border-radius: 999px;
+  background: var(--fill); font-size: 13px; }
+.chip.fresh { animation: pop .25s ease-out both; }
+.chip .animal { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--card); font-size: 15px; }
+.chip small { color: var(--muted); font-size: 11px; }
+.chip.me { background: var(--accent-soft); }
+@keyframes pop { from { transform: scale(.85); opacity: 0; } }
+.ghost { height: 36px; width: 36px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); cursor: pointer; font-size: 16px; }
+
+.name { display: flex; align-items: center; gap: 8px; margin-top: 18px; font-size: 14px; color: var(--muted); }
 .name input { flex: 1; max-width: 260px; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font: inherit; }
 .name input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 0; }
 footer { margin-top: 28px; }

@@ -196,3 +196,17 @@ test('password expires after 30 minutes, joined friends keep access, owner can a
   assert.equal((await get(id, 0, cookie)).status, 200);
   assert.equal((await ownerGet(id)).status, 200);
 });
+
+test('random names carry their animal, same table as Orgize', async () => {
+  const { randomName, avatar } = await import('../public/crypto.js');
+  for (let i = 0; i < 50; i++) {
+    const n = randomName();
+    assert.match(n, /^\p{Lu}\p{L}+(er|e|es) \p{Lu}\p{L}+$/u);
+    assert.notEqual(avatar(n), undefined);
+  }
+  assert.equal(avatar('Flinker Fuchs'), '🦊');
+  assert.equal(avatar('Hungrige Maus'), '🐭');
+  assert.equal(avatar('Gemütliches Faultier'), '🦥');
+  assert.equal(avatar('Lena'), avatar('lena'));
+  assert.notEqual(randomName(['x']), 'x');
+});

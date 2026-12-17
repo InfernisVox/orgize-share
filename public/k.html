@@ -31,7 +31,10 @@
     <section id="recipe" hidden>
       <h1 id="title"></h1>
       <p id="meta" class="muted"></p>
-      <p id="people" class="muted small"></p>
+      <div class="people-row">
+        <span id="people-count" class="muted small"></span>
+        <ul id="people" class="people" aria-label="Wer ist dabei"></ul>
+      </div>
 
       <div class="grid">
         <div class="card">
@@ -52,10 +55,11 @@
         </div>
       </div>
 
-      <label class="name">
-        <span>Dein Name</span>
-        <input id="name" maxlength="40" autocomplete="nickname" placeholder="optional, z. B. Lena">
-      </label>
+      <div class="name">
+        <label for="name">Du kochst als</label>
+        <input id="name" maxlength="40" autocomplete="off" placeholder="Name">
+        <button id="reroll" type="button" class="ghost" title="Neuer Zufallsname" aria-label="Neuer Zufallsname">🎲</button>
+      </div>
     </section>
 
     <footer class="muted small">

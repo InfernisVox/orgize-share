@@ -1,7 +1,7 @@
 // The page friends open: /k/<session id>#<key>. Decrypts the recipe, shows it, and keeps the
 // steps and servings in sync with everyone else (Server-Sent Events). All text goes in via
 // textContent, never as HTML.
-import { apply, emptyState, importKey, ingredientLine, open, seal } from './crypto.js';
+import { apply, avatar, emptyState, importKey, ingredientLine, open, randomName, seal } from './crypto.js';
 
 const $ = (id) => document.getElementById(id);
 const id = location.pathname.split('/').filter(Boolean)[1] || '';
@@ -21,15 +21,23 @@ let state = emptyState();
 const seen = new Set();
 let source;
 
-const NAME_KEY = 'orgize-share-name';
+// Everyone who joins gets a random name with an animal ("Flinker Fuchs" 🦊) for this session.
+// It can be changed below the recipe; a reload keeps it (sessionStorage, per session).
+const NAME_KEY = `orgize-name-${id}`;
 const nameInput = $('name');
-nameInput.value = localStorage.getItem(NAME_KEY) || '';
-nameInput.addEventListener('change', () => {
-  const name = nameInput.value.trim().slice(0, 40);
-  localStorage.setItem(NAME_KEY, name);
-  if (name) send({ t: 'hello' });
-});
-const myName = () => nameInput.value.trim().slice(0, 40);
+let name = '';
+try { name = sessionStorage.getItem(NAME_KEY) || ''; } catch {}
+nameInput.value = name;
+function setName(value, announce = true) {
+  name = value.trim().slice(0, 40);
+  nameInput.value = name;
+  try { sessionStorage.setItem(NAME_KEY, name); } catch {}
+  render();
+  if (name && announce) send({ t: 'hello' });
+}
+nameInput.addEventListener('change', () => setName(nameInput.value || randomName(state.people)));
+$('reroll').addEventListener('click', () => setName(randomName(state.people)));
+const myName = () => name;
 
 function status(text, kind = '') {
   const el = $('status');
@@ -83,6 +91,28 @@ function gone() {
   render();
 }
 
+const stamped = new Set();
+const shown = new Set();
+
+function renderPeople() {
+  const list = $('people');
+  const me = myName();
+  const names = [...(me ? [me] : []), ...state.people.filter((n) => n !== me)];
+  list.replaceChildren(...names.map((n) => {
+    const chip = document.createElement('li');
+    chip.className = `chip${n === me ? ' me' : ''}${shown.has(n) ? '' : ' fresh'}`;
+    shown.add(n);
+    const a = document.createElement('span'); a.className = 'animal'; a.textContent = avatar(n);
+    const t = document.createElement('span'); t.textContent = n;
+    chip.append(a, t);
+    if (n === me) { const d = document.createElement('small'); d.textContent = 'du'; chip.append(d); }
+    const ticks = state.doneBy.filter((b, i) => b === n && state.done[i]).length;
+    if (ticks) { const c = document.createElement('small'); c.textContent = `${ticks} ✓`; chip.append(c); }
+    return chip;
+  }));
+  $('people-count').textContent = names.length === 1 ? '1 Person dabei' : `${names.length} Personen dabei`;
+}
+
 function render() {
   const r = state.recipe;
   if (!r) return;
@@ -92,7 +122,7 @@ function render() {
   document.title = `${r.title} · Gemeinsam kochen`;
   $('title').textContent = r.title;
   $('meta').textContent = [r.minutes ? `${r.minutes} min` : '', `${r.steps.length} Schritte`].filter(Boolean).join(' · ');
-  $('people').textContent = state.people.length ? `Dabei: ${state.people.map((n) => `${avatar(n)} ${n}`).join('  ')}` : '';
+  renderPeople();
   $('servings').textContent = `${state.servings} ${state.servings === 1 ? 'Portion' : 'Portionen'}`;
   $('less').disabled = state.ended || state.servings <= 1;
   $('more').disabled = state.ended || state.servings >= 99;
@@ -121,11 +151,18 @@ function render() {
     const body = document.createElement('div');
     const p = document.createElement('p'); p.textContent = text;
     body.append(p);
-    if (state.done[i] && state.doneBy[i]) {
-      const who = document.createElement('span'); who.className = 'who'; who.textContent = `✓ ${state.doneBy[i]}`;
-      body.append(who);
-    }
     li.append(button, body);
+    if (state.done[i] && state.doneBy[i]) {
+      const by = state.doneBy[i];
+      const stamp = document.createElement('span');
+      stamp.className = `stamp${stamped.has(`${i}:${by}`) ? '' : ' fresh'}`;
+      stamped.add(`${i}:${by}`);
+      stamp.title = `Abgehakt von ${by}`;
+      const a = document.createElement('span'); a.className = 'animal'; a.textContent = avatar(by);
+      const n = document.createElement('span'); n.textContent = by === myName() ? `${by} (du)` : by;
+      stamp.append(a, n);
+      li.append(stamp);
+    }
     return li;
   }));
   const n = state.done.filter(Boolean).length;
@@ -181,7 +218,9 @@ async function start() {
   render();
   if (state.ended) { gone(); return; }
   listen(data.next);
-  if (myName()) send({ t: 'hello' });
+  if (!name) setName(randomName(state.people), false);
+  render();
+  send({ t: 'hello' });
 }
 
 // No live connection while the tab is in the background (saves server requests); catch up when back.
@@ -225,7 +264,11 @@ $('login').addEventListener('submit', async (ev) => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, pin }),
     });
     const info = await res.json().catch(() => ({}));
-    if (res.ok) { $('pin').value = ''; loginError(''); await start(); return; }
+    if (res.ok) {
+      $('pin').value = ''; loginError('');
+      if (!name) setName(randomName(), false); // new here: random name and animal
+      await start(); return;
+    }
     if (res.status === 401) {
       loginError(info.locked ? 'Zu viele falsche Versuche. Bitte um ein neues Passwort.'
         : `Falsches Passwort. Noch ${info.left} ${info.left === 1 ? 'Versuch' : 'Versuche'}.`);
@@ -241,11 +284,3 @@ $('login').addEventListener('submit', async (ev) => {
 });
 
 start();
-
-// Same animal as in Orgize (FNV-1a over the lower-cased name).
-function avatar(name) {
-  const animals = ['🐸', '🐭', '🦊', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐵', '🐧', '🐙', '🦉', '🐢', '🦔', '🐰'];
-  let h = 2166136261;
-  for (const b of new TextEncoder().encode(name.toLowerCase())) h = Math.imul(h ^ b, 16777619) >>> 0;
-  return animals[h % animals.length];
-}

@@ -97,3 +97,38 @@ export function ingredientLine(ing, base, servings) {
   const amount = String(rounded).replace('.', ',');
   return [amount, ing.unit, ing.name].filter(Boolean).join(' ');
 }
+
+// ---- names and animals (same tables as ShareAvatar in Orgize) ----
+
+const ANIMALS = ['🐸', '🐭', '🦊', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐵', '🐧', '🐙', '🦉', '🐢', '🦔', '🐰'];
+export const CREATURES = [
+  ['Fuchs', '🦊', 'm'], ['Panda', '🐼', 'm'], ['Koala', '🐨', 'm'], ['Tiger', '🐯', 'm'], ['Löwe', '🦁', 'm'],
+  ['Frosch', '🐸', 'm'], ['Maus', '🐭', 'f'], ['Kuh', '🐮', 'f'], ['Schwein', '🐷', 'n'], ['Affe', '🐵', 'm'],
+  ['Pinguin', '🐧', 'm'], ['Oktopus', '🐙', 'm'], ['Eule', '🦉', 'f'], ['Schildkröte', '🐢', 'f'], ['Igel', '🦔', 'm'],
+  ['Hase', '🐰', 'm'], ['Bär', '🐻', 'm'], ['Otter', '🦦', 'm'], ['Waschbär', '🦝', 'm'], ['Faultier', '🦥', 'n'],
+  ['Einhorn', '🦄', 'n'], ['Biene', '🐝', 'f'], ['Wal', '🐳', 'm'], ['Flamingo', '🦩', 'm'],
+];
+const ADJECTIVES = ['Flink', 'Mutig', 'Fröhlich', 'Schlau', 'Wild', 'Sanft', 'Hungrig', 'Kühn', 'Munter',
+  'Gemütlich', 'Frech', 'Tapfer', 'Neugierig', 'Flauschig', 'Eifrig', 'Verschmitzt'];
+
+const pick = (list) => list[globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % list.length];
+
+/** "Flinker Fuchs", "Hungrige Maus", "Gemütliches Faultier"; avoids names in `taken`. */
+export function randomName(taken = []) {
+  for (let i = 0; i < 40; i++) {
+    const [animal, , g] = pick(CREATURES);
+    const name = `${pick(ADJECTIVES)}${g === 'm' ? 'er' : g === 'f' ? 'e' : 'es'} ${animal}`;
+    if (!taken.includes(name)) return name;
+  }
+  return `Koch ${10 + (globalThis.crypto.getRandomValues(new Uint8Array(1))[0] % 90)}`;
+}
+
+/** The animal of a random name, else one derived from the name (FNV-1a, as in Orgize). */
+export function avatar(name) {
+  const last = (name.split(' ').pop() || '').toLowerCase();
+  const c = CREATURES.find(([a]) => a.toLowerCase() === last);
+  if (c) return c[1];
+  let h = 2166136261;
+  for (const b of new TextEncoder().encode(name.toLowerCase())) h = Math.imul(h ^ b, 16777619) >>> 0;
+  return ANIMALS[h % ANIMALS.length];
+}
