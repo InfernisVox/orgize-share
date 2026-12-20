@@ -128,7 +128,7 @@ const el = (tag, cls, text) => {
   return e;
 };
 
-/** One step like in Orgize: number (tick) · the ingredients it needs · what to do. The whole card ticks. */
+/** One step like in orguys: number (tick) · the ingredients it needs · what to do. The whole card ticks. */
 function stepCard(r, i, current) {
   const done = state.done[i];
   const layout = r.layout[i];

@@ -1,5 +1,5 @@
 // POST /api/join {id, pin} → sets an HttpOnly cookie for this session (valid as long as the session).
-// Wrong passwords count against the session; after 10 the password is locked until Orgize sets a new one.
+// Wrong passwords count against the session; after 10 the password is locked until orguys sets a new one.
 
 import { cookieName, fail, HttpError, join, json, TTL_SECONDS } from '../lib/session.js';
 

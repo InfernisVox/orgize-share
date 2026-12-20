@@ -66,7 +66,7 @@ export function apply(state, e) {
       const r = e.recipe || {};
       const steps = Array.isArray(r.steps) ? r.steps.slice(0, 80).map((s) => str(s, 2000)) : [];
       const ingCount = Array.isArray(r.ingredients) ? Math.min(r.ingredients.length, 120) : 0;
-      // Layout like in Orgize (ingredients per step, short lines). Older Orgize versions send only `steps`.
+      // Layout like in orguys (ingredients per step, short lines). Older orguys versions send only `steps`.
       const details = Array.isArray(r.stepDetails) ? r.stepDetails : [];
       const layout = steps.map((text, i) => {
         const d = details[i] && typeof details[i] === 'object' ? details[i] : {};
@@ -111,14 +111,14 @@ export function apply(state, e) {
       break;
     }
     // There is deliberately no 'end' event: every participant holds the key and could forge one.
-    // A session ends only when Orgize deletes it on the server (the stream then says "gone").
+    // A session ends only when orguys deletes it on the server (the stream then says "gone").
     default:
       break;
   }
   return state;
 }
 
-/** "½", "1 ¾", "250", "1,5" — the same as Orgize (RecipeFormat.amount). */
+/** "½", "1 ¾", "250", "1,5" — the same as orguys (RecipeFormat.amount). */
 export function formatAmount(a) {
   const fractions = [[0.25, '¼'], [1 / 3, '⅓'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾']];
   const whole = Math.floor(a);
@@ -148,7 +148,7 @@ export function duration(m) {
   return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 }
 
-// ---- names and animals (same tables as ShareAvatar in Orgize) ----
+// ---- names and animals (same tables as ShareAvatar in orguys) ----
 
 const ANIMALS = ['🐸', '🐭', '🦊', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐵', '🐧', '🐙', '🦉', '🐢', '🦔', '🐰'];
 export const CREATURES = [
@@ -173,7 +173,7 @@ export function randomName(taken = []) {
   return `Koch ${10 + (globalThis.crypto.getRandomValues(new Uint8Array(1))[0] % 90)}`;
 }
 
-/** The animal of a random name, else one derived from the name (FNV-1a, as in Orgize). */
+/** The animal of a random name, else one derived from the name (FNV-1a, as in orguys). */
 export function avatar(name) {
   const last = (name.split(' ').pop() || '').toLowerCase();
   const c = CREATURES.find(([a]) => a.toLowerCase() === last);

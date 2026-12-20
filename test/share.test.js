@@ -148,7 +148,7 @@ test('state ignores malformed events and clamps values', () => {
   assert.deepEqual(s.done, [true, false, false]);
   assert.equal(s.servings, 4);
   assert.equal(ingredientLine(s.recipe.ingredients[0], 2, 4), '400 g Spaghetti');
-  assert.equal(ingredientLine({ text: '1,5 EL Öl', amount: 1.5, unit: 'EL', name: 'Öl' }, 2, 3), '2 ¼ EL Öl'); // like Orgize: fractions
+  assert.equal(ingredientLine({ text: '1,5 EL Öl', amount: 1.5, unit: 'EL', name: 'Öl' }, 2, 3), '2 ¼ EL Öl'); // like orguys: fractions
   assert.equal(ingredientLine(s.recipe.ingredients[1], 2, 4), 'Pfeffer');
   apply(s, { t: 'end' });
   assert.equal(s.ended, false, 'participants cannot end the session');
@@ -197,7 +197,7 @@ test('password expires after 30 minutes, joined friends keep access, owner can a
   assert.equal((await ownerGet(id)).status, 200);
 });
 
-test('random names carry their animal, same table as Orgize', async () => {
+test('random names carry their animal, same table as orguys', async () => {
   const { randomName, avatar } = await import('../public/crypto.js');
   for (let i = 0; i < 50; i++) {
     const n = randomName();
@@ -211,7 +211,7 @@ test('random names carry their animal, same table as Orgize', async () => {
   assert.notEqual(randomName(['x']), 'x');
 });
 
-test('step layout like in Orgize, with fallback for older versions', () => {
+test('step layout like in orguys, with fallback for older versions', () => {
   const s = emptyState();
   apply(s, { t: 'recipe', recipe: {
     title: 'Pasta', servings: 2,

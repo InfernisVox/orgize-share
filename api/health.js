@@ -1,5 +1,5 @@
-// GET /api/health → what is set up, so Orgize's „Prüfen“ can say exactly what is missing.
-// Public answer: only yes/no facts (no values). With Orgize's Bearer secret it also says whether the secret matches.
+// GET /api/health → what is set up, so orguys's „Prüfen“ can say exactly what is missing.
+// Public answer: only yes/no facts (no values). With orguys's Bearer secret it also says whether the secret matches.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { json } from '../lib/session.js';

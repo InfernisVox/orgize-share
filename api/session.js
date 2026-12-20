@@ -1,8 +1,8 @@
-// GET    /api/session?id=…&from=n   → { gone, events: [{index, blob}], next }      (joined browser or Orgize)
-// POST   /api/session  {id, blob}                     → append an event               (joined browser or Orgize)
-// POST   /api/session  {id, blob, pin, create: true}  → start a session              (Orgize only, Bearer secret)
-// POST   /api/session  {id, pin, renewPin: true}      → new 30-minute password        (Orgize only)
-// DELETE /api/session?id=…                            → end a session                 (Orgize only)
+// GET    /api/session?id=…&from=n   → { gone, events: [{index, blob}], next }      (joined browser or orguys)
+// POST   /api/session  {id, blob}                     → append an event               (joined browser or orguys)
+// POST   /api/session  {id, blob, pin, create: true}  → start a session              (orguys only, Bearer secret)
+// POST   /api/session  {id, pin, renewPin: true}      → new 30-minute password        (orguys only)
+// DELETE /api/session?id=…                            → end a session                 (orguys only)
 
 import { append, authorize, checkBlob, create, end, fail, HttpError, json, MAX_BLOB, read, renewPIN, requireOwner } from '../lib/session.js';
 
