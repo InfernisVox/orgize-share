@@ -59,7 +59,7 @@ export function apply(state, e) {
     }
     state.doneBy = state.doneBy.map((n) => (n === was ? by : n));
   }
-  if (by && !state.people.includes(by) && state.people.length < 20) state.people.push(by);
+  if (by && e.t !== 'leave' && !state.people.includes(by) && state.people.length < 20) state.people.push(by);
   switch (e.t) {
     case 'recipe': {
       if (state.recipe) break; // only the first recipe counts
@@ -75,9 +75,12 @@ export function apply(state, e) {
           : [];
         const lines = Array.isArray(d.lines) ? d.lines.slice(0, 20).map((l) => str(l, 600)).filter(Boolean) : [];
         const minutes = num(d.minutes);
+        // A timer only where the recipe itself names a time ("20 Minuten backen"), not for estimates.
+        const timer = num(d.timer);
         return {
           ings, lines: lines.length ? lines : [text],
           minutes: minutes !== null && minutes > 0 && minutes < 10000 ? Math.round(minutes) : null,
+          timer: timer !== null && timer > 0 && timer <= 24 * 60 ? Math.round(timer) : null,
           passive: d.passive === true,
         };
       });
@@ -108,6 +111,12 @@ export function apply(state, e) {
     case 'servings': {
       const n = num(e.n);
       if (n !== null && n >= 1 && n <= 99) state.servings = Math.round(n);
+      break;
+    }
+    case 'leave': {
+      // orguys removed someone (their access is revoked on the server); drop them from the list.
+      const who = str(e.who, 40).trim();
+      if (who) state.people = state.people.filter((n) => n !== who);
       break;
     }
     // There is deliberately no 'end' event: every participant holds the key and could forge one.
@@ -141,6 +150,19 @@ export function ingredientLine(ing, base, servings) {
   const amount = scaledAmount(ing, base, servings);
   if (!amount) return ing.text || ing.name;
   return [amount, ing.name].filter(Boolean).join(' ');
+}
+
+/** "4:59" / "1:05:00" for a countdown. */
+export function clock(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  const two = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${two(m)}:${two(r)}` : `${m}:${two(r)}`;
+}
+
+/** The token's SHA-256 (base64url): lets orguys name this browser when removing someone. */
+export async function tokenRef(token) {
+  return b64u.encode(await subtle.digest('SHA-256', new TextEncoder().encode(token)));
 }
 
 /** "1 h 15 min" / "25 min". */

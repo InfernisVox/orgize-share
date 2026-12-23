@@ -1,19 +1,43 @@
 // The page friends open: /k/<session id>#<key>. Decrypts the recipe, shows it, and keeps the
 // steps and servings in sync with everyone else (Server-Sent Events). All text goes in via
 // textContent, never as HTML.
-import { apply, avatar, duration, emptyState, importKey, ingredientLine, open, randomName, scaledAmount, seal } from './crypto.js';
+import { apply, avatar, clock, duration, emptyState, importKey, ingredientLine, open, randomName, scaledAmount, seal, tokenRef } from './crypto.js';
 
 const $ = (id) => document.getElementById(id);
 const id = location.pathname.split('/').filter(Boolean)[1] || '';
-// The key arrives in the #fragment. Move it into this tab's sessionStorage and remove it from the
-// address bar, so a forwarded or screenshotted address no longer carries it (reload still works).
-const KEY_STORE = `orgize-key-${id}`;
+// What this browser keeps for a session (key, sign-in token, name, timers): in localStorage, so a phone
+// that reloads or discards the tab while cooking stays in. Each entry ends with the session (24 h at most)
+// and is deleted once the session is over or this browser was removed.
+const DAY = 24 * 60 * 60 * 1000;
+const kept = {
+  get(kind) {
+    try {
+      const v = JSON.parse(localStorage.getItem(`orgize-${kind}-${id}`) || 'null');
+      return v && v.until > Date.now() ? v.v : null;
+    } catch { return null; }
+  },
+  set(kind, value) {
+    try { localStorage.setItem(`orgize-${kind}-${id}`, JSON.stringify({ v: value, until: Date.now() + DAY })); } catch {}
+  },
+  drop(...kinds) { for (const k of kinds) { try { localStorage.removeItem(`orgize-${k}-${id}`); } catch {} } },
+};
+// Expired entries of earlier sessions.
+try {
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith('orgize-')) continue;
+    try { if (!(JSON.parse(localStorage.getItem(k))?.until > Date.now())) localStorage.removeItem(k); } catch { localStorage.removeItem(k); }
+  }
+} catch {}
+
+// The key arrives in the #fragment. Keep it in this browser and remove it from the address bar,
+// so a forwarded or screenshotted address no longer carries it (reload still works).
 let keyText = location.hash.slice(1);
 if (keyText) {
-  try { sessionStorage.setItem(KEY_STORE, keyText); } catch {}
+  kept.set('key', keyText);
   history.replaceState(null, '', location.pathname);
 } else {
-  try { keyText = sessionStorage.getItem(KEY_STORE) || ''; } catch {}
+  keyText = kept.get('key') || '';
+  if (!keyText) { try { keyText = sessionStorage.getItem(`orgize-key-${id}`) || ''; } catch {} } // older page version
 }
 
 let key;
@@ -27,21 +51,28 @@ const NAME_KEY = `orgize-name-${id}`;
 const nameInput = $('name');
 const shown = new Set(); // people chips already shown (new ones pop in)
 const fresh = new Set(); // ticks seen being made here (their name line fades in)
-let name = '';
-try { name = sessionStorage.getItem(NAME_KEY) || ''; } catch {}
+let name = kept.get('name') || '';
+try { name = name || sessionStorage.getItem(NAME_KEY) || ''; } catch {}
 nameInput.value = name;
 function setName(value, announce = true) {
   const old = name;
   name = value.trim().slice(0, 40);
   nameInput.value = name;
-  try { sessionStorage.setItem(NAME_KEY, name); } catch {}
+  kept.set('name', name);
   if (old && old !== name) {
     // Show the rename right away; the others get it through `was`.
     apply(state, { t: 'hello', by: name, was: old });
     shown.add(name);
   }
   render();
-  if (name && announce) send(old && old !== name ? { t: 'hello', was: old } : { t: 'hello' });
+  if (name && announce) hello(old && old !== name ? old : undefined);
+}
+
+// "hello" carries this browser's token reference (inside the encryption), so orguys can remove it.
+async function hello(was) {
+  const token = kept.get('token');
+  const ref = token ? await tokenRef(token) : undefined;
+  send({ t: 'hello', ...(was ? { was } : {}), ...(ref ? { ref } : {}) });
 }
 nameInput.addEventListener('change', () => setName(nameInput.value || randomName(state.people)));
 $('reroll').addEventListener('click', () => setName(randomName(state.people)));
@@ -74,7 +105,7 @@ async function handle(index, blob) {
   }
 }
 
-async function send(event) {
+async function send(event, retried = false) {
   if (!key || state.ended) return;
   const blob = await seal(key, { ...event, by: myName() });
   const res = await fetch('/api/session', {
@@ -90,15 +121,56 @@ async function send(event) {
     gone();
   } else if (res.status === 401) {
     source?.close();
-    showLogin(await res.json().catch(() => ({})));
+    if (!retried && await signInAgain(await res.json().catch(() => ({})))) { listen(nextIndex); send(event, true); }
   }
 }
 
 function gone() {
   state.ended = true;
   source?.close();
+  stopAllTimers();
+  kept.drop('key', 'token', 'timers');
   status('Beendet', 'off');
   render();
+}
+
+/**
+ * Asked for the password although we joined before (cookie lost, e.g. after the phone discarded the tab):
+ * sign in again with the stored token. True when that worked; otherwise shows the password form or
+ * the "removed" notice.
+ */
+async function signInAgain(info = {}) {
+  const token = kept.get('token');
+  if (!info.removed && token) {
+    const res = await fetch('/api/join', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, token }),
+    }).catch(() => null);
+    if (res?.ok) return true;
+    info = res ? await res.json().catch(() => ({})) : info;
+    if (res?.status === 404) { ended(); return false; }
+  }
+  if (info.removed) { removed(); return false; }
+  kept.drop('token');
+  showLogin(info);
+  return false;
+}
+
+function removed() {
+  source?.close();
+  state.ended = true;
+  stopAllTimers();
+  kept.drop('key', 'token', 'timers');
+  $('recipe').hidden = true;
+  $('login').hidden = true;
+  status('Entfernt', 'off');
+  message('Du bist nicht mehr dabei', 'Die Person, die das Rezept teilt, hat dich aus der Koch-Sitzung entfernt.');
+}
+
+function ended() {
+  $('login').hidden = true;
+  status('Beendet', 'off');
+  kept.drop('key', 'token', 'timers');
+  message('Link abgelaufen', 'Diese Koch-Sitzung ist beendet oder älter als 24 Stunden.');
 }
 
 
@@ -192,6 +264,18 @@ function stepCard(r, i, current) {
   fresh.delete(i);
   card.append(what);
   li.append(card);
+  // Timer only where the recipe names a time itself. A button of its own: the card already ticks the step.
+  const t = timers[i];
+  if (layout.timer && !state.ended && (!done || t)) {
+    li.classList.add('has-timer');
+    const b = el('button', `timer-button${t ? (t.rang ? ' rang' : ' running') : ''}`);
+    b.type = 'button';
+    b.dataset.timer = String(i);
+    b.dataset.minutes = String(layout.timer);
+    b.addEventListener('click', () => (timers[i] ? stopTimer(i) : startTimer(i, layout.timer)));
+    timerLabel(b, i, layout.timer);
+    li.append(b);
+  }
   return li;
 }
 
@@ -240,10 +324,32 @@ function listen(from) {
     render();
   };
   source.addEventListener('gone', gone);
-  source.onerror = () => { if (!state.ended) status('Verbinde …'); };
+  source.onerror = () => {
+    if (state.ended) return;
+    status('Verbinde …');
+    checkAccess();
+  };
 }
 
-async function start() {
+// The live channel can't tell "signed out" from "offline", so ask once when it fails.
+let checking = false;
+async function checkAccess() {
+  if (checking) return;
+  checking = true;
+  try {
+    const res = await fetch(`/api/session?id=${encodeURIComponent(id)}&from=${nextIndex}`);
+    if (res.status === 401) {
+      source?.close();
+      if (await signInAgain(await res.json().catch(() => ({})))) listen(nextIndex);
+    } else if (res.ok && (await res.json()).gone) gone();
+  } catch {
+    // offline: EventSource keeps retrying
+  } finally {
+    setTimeout(() => { checking = false; }, 5000);
+  }
+}
+
+async function start(retried = false) {
   if (!/^[A-Za-z0-9_-]{22}$/.test(id) || !keyText) {
     status('Ungültig', 'off');
     message('Link unvollständig', 'Der Link ist unvollständig. Bitte kopiere ihn noch einmal ganz, mit allem nach dem #.');
@@ -257,14 +363,13 @@ async function start() {
     return;
   }
   const res = await fetch(`/api/session?id=${encodeURIComponent(id)}&from=0`);
-  if (res.status === 401) { showLogin(await res.json().catch(() => ({}))); return; }
-  const data = res.ok ? await res.json() : { gone: true, events: [] };
-  $('login').hidden = true;
-  if (data.gone) {
-    status('Beendet', 'off');
-    message('Link abgelaufen', 'Diese Koch-Sitzung ist beendet oder älter als 24 Stunden.');
+  if (res.status === 401) {
+    if (!retried && await signInAgain(await res.json().catch(() => ({})))) return start(true);
     return;
   }
+  const data = res.ok ? await res.json() : { gone: true, events: [] };
+  $('login').hidden = true;
+  if (data.gone) { ended(); return; }
   for (const e of data.events) await handle(e.index, e.blob);
   if (!state.recipe) {
     status('Fehler', 'off');
@@ -277,7 +382,8 @@ async function start() {
   listen(data.next);
   if (!name) setName(randomName(state.people), false);
   render();
-  send({ t: 'hello' });
+  updateTimers();
+  hello();
 }
 
 // No live connection while the tab is in the background (saves server requests); catch up when back.
@@ -286,6 +392,127 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { source.close(); status('Pausiert', 'off'); }
   else listen(nextIndex);
 });
+
+// ---- timers ----
+// Run in this browser (not shared). They survive a reload; the screen stays on while one runs
+// (where the browser allows it), and when one is done the page rings and vibrates.
+
+const timers = kept.get('timers') || {}; // step index → { end, minutes, rang }
+const saveTimers = () => kept.set('timers', timers);
+let audio;
+let wakeLock = null;
+let ringing = null;
+
+function startTimer(i, minutes) {
+  unlockAudio();
+  timers[i] = { end: Date.now() + minutes * 60_000, minutes, rang: false };
+  saveTimers();
+  render();
+  updateTimers();
+}
+
+function stopTimer(i) {
+  delete timers[i];
+  saveTimers();
+  render();
+  updateTimers();
+}
+
+function stopAllTimers() {
+  for (const k of Object.keys(timers)) delete timers[k];
+  updateTimers();
+}
+
+function stepTitle(i) {
+  const lines = state.recipe?.layout[i]?.lines || [];
+  return `Schritt ${Number(i) + 1}${lines[0] ? ` · ${lines[0]}` : ''}`;
+}
+
+function timerLabel(b, i, minutes) {
+  const t = timers[i];
+  if (!t) { b.textContent = `▶ Timer ${duration(minutes)}`; b.setAttribute('aria-label', `Timer ${duration(minutes)} starten`); return; }
+  b.textContent = t.rang ? '🔔 Fertig' : `⏱ ${clock((t.end - Date.now()) / 1000)}`;
+  b.setAttribute('aria-label', t.rang ? 'Timer fertig, beenden' : 'Timer beenden');
+}
+
+/** Once a second: countdowns, the bar at the bottom, ringing. */
+function updateTimers() {
+  let changed = false;
+  for (const [i, t] of Object.entries(timers)) {
+    if (!t.rang && t.end <= Date.now()) { t.rang = true; changed = true; }
+  }
+  if (changed) { saveTimers(); render(); }
+  for (const b of document.querySelectorAll('[data-timer]')) {
+    const i = b.dataset.timer;
+    timerLabel(b, i, Number(b.dataset.minutes));
+  }
+  const bar = $('timers');
+  const entries = Object.entries(timers).sort((a, b) => a[1].end - b[1].end);
+  bar.hidden = entries.length === 0;
+  bar.replaceChildren(...entries.map(([i, t]) => {
+    const row = el('div', `timer-chip${t.rang ? ' rang' : ''}`);
+    row.append(el('span', 'timer-icon', t.rang ? '🔔' : '⏱'), el('span', 'timer-title', stepTitle(i)),
+      el('span', 'timer-left', t.rang ? 'fertig' : clock((t.end - Date.now()) / 1000)));
+    const x = el('button', 'timer-stop', t.rang ? 'OK' : '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', t.rang ? 'Timer bestätigen' : 'Timer beenden');
+    x.addEventListener('click', () => stopTimer(i));
+    row.append(x);
+    return row;
+  }));
+  const anyRang = entries.some(([, t]) => t.rang);
+  if (anyRang && !ringing) ring();
+  if (!anyRang && ringing) { clearInterval(ringing); ringing = null; }
+  document.title = anyRang ? '🔔 Timer fertig' : state.recipe ? `${state.recipe.title} · Gemeinsam kochen` : document.title;
+  keepAwake(entries.some(([, t]) => !t.rang));
+}
+setInterval(updateTimers, 1000);
+
+// iOS only plays sound from a page that started audio during a tap: done when a timer is started.
+function unlockAudio() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const b = audio.createBuffer(1, 1, 22050);
+    const s = audio.createBufferSource(); s.buffer = b; s.connect(audio.destination); s.start(0);
+  } catch {}
+}
+
+function beep() {
+  try {
+    if (!audio) return;
+    if (audio.state === 'suspended') audio.resume();
+    for (const [at, f] of [[0, 880], [0.18, 880], [0.36, 1175]]) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = f; o.type = 'sine';
+      g.gain.setValueAtTime(0.0001, audio.currentTime + at);
+      g.gain.exponentialRampToValueAtTime(0.4, audio.currentTime + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + at + 0.15);
+      o.connect(g).connect(audio.destination);
+      o.start(audio.currentTime + at); o.stop(audio.currentTime + at + 0.16);
+    }
+  } catch {}
+}
+
+/** Rings every 1.5 s until confirmed (at most 2 minutes). */
+function ring() {
+  let n = 0;
+  const once = () => { beep(); navigator.vibrate?.([200, 100, 200]); };
+  once();
+  ringing = setInterval(() => { if (++n > 80) { clearInterval(ringing); return; } once(); }, 1500);
+}
+
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && !document.hidden && navigator.wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) {
+      await wakeLock.release(); wakeLock = null;
+    }
+  } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateTimers(); });
 
 // ---- password ----
 
@@ -323,6 +550,7 @@ $('login').addEventListener('submit', async (ev) => {
     const info = await res.json().catch(() => ({}));
     if (res.ok) {
       $('pin').value = ''; loginError('');
+      if (typeof info.token === 'string') kept.set('token', info.token);
       if (!name) setName(randomName(), false); // new here: random name and animal
       await start(); return;
     }
@@ -331,7 +559,7 @@ $('login').addEventListener('submit', async (ev) => {
         : `Falsches Passwort. Noch ${info.left} ${info.left === 1 ? 'Versuch' : 'Versuche'}.`);
     } else if (res.status === 410) loginError('Das Passwort ist abgelaufen. Bitte um ein neues.');
     else if (res.status === 429) loginError('Zu viele falsche Versuche. Bitte um ein neues Passwort.');
-    else if (res.status === 404) { $('login').hidden = true; status('Beendet', 'off'); message('Link abgelaufen', 'Diese Koch-Sitzung ist beendet oder älter als 24 Stunden.'); }
+    else if (res.status === 404) ended();
     else loginError('Das hat nicht geklappt. Bitte noch einmal versuchen.');
   } catch {
     loginError('Keine Verbindung. Bitte noch einmal versuchen.');

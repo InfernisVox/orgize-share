@@ -3,8 +3,9 @@
 // POST   /api/session  {id, blob, pin, create: true}  → start a session              (orguys only, Bearer secret)
 // POST   /api/session  {id, pin, renewPin: true}      → new 30-minute password        (orguys only)
 // DELETE /api/session?id=…                            → end a session                 (orguys only)
+// DELETE /api/session?id=…&remove=<ref>               → remove one person             (orguys only)
 
-import { append, authorize, checkBlob, create, end, fail, HttpError, json, MAX_BLOB, read, renewPIN, requireOwner } from '../lib/session.js';
+import { append, authorize, checkBlob, create, end, fail, HttpError, json, MAX_BLOB, read, remove, renewPIN, requireOwner } from '../lib/session.js';
 
 const MAX_BODY = 140 * 1024;
 
@@ -41,7 +42,9 @@ export async function POST(request) {
 export async function DELETE(request) {
   try {
     requireOwner(request);
-    await end(new URL(request.url).searchParams.get('id'));
+    const q = new URL(request.url).searchParams;
+    if (q.has('remove')) return json(await remove(q.get('id'), q.get('remove')));
+    await end(q.get('id'));
     return json({ ok: true });
   } catch (e) { return fail(e); }
 }

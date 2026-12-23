@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import * as session from '../api/session.js';
 import * as stream from '../api/stream.js';
 import * as joinAPI from '../api/join.js';
@@ -220,8 +220,8 @@ test('step layout like in orguys, with fallback for older versions', () => {
     stepDetails: [{ ings: [0, 1, 7, -1, 'x', 0], lines: ['Wasser kochen', 'Nudeln garen'], minutes: 10 }, { ings: [], lines: [], passive: true }],
   } });
   assert.equal(s.recipe.hasLayout, true);
-  assert.deepEqual(s.recipe.layout[0], { ings: [0, 1], lines: ['Wasser kochen', 'Nudeln garen'], minutes: 10, passive: false });
-  assert.deepEqual(s.recipe.layout[1], { ings: [], lines: ['Abgießen'], minutes: null, passive: true });
+  assert.deepEqual(s.recipe.layout[0], { ings: [0, 1], lines: ['Wasser kochen', 'Nudeln garen'], minutes: 10, timer: null, passive: false });
+  assert.deepEqual(s.recipe.layout[1], { ings: [], lines: ['Abgießen'], minutes: null, timer: null, passive: true });
   assert.equal(s.recipe.ingredients[0].note, 'kurz');
 
   const old = emptyState();
@@ -240,4 +240,67 @@ test('a new name renames the person instead of adding one', () => {
   assert.equal(s.doneBy[0], 'Müder Panda');
   apply(s, { t: 'hello', by: 'Koch', was: 'Müder Panda' }); // name already taken: merged
   assert.deepEqual(s.people, ['Koch']);
+});
+
+test('joined browsers stay in until the session ends, also with a lost cookie', async () => {
+  const id = newID(); const key = await importKey(newKey());
+  assert.equal((await createSession(id, await seal(key, recipe))).status, 201);
+  const { res, cookie } = await join(id, PIN);
+  const { token } = await res.json();
+  assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(cookie.split('=')[1], token);
+
+  // Two hours later the password has long expired, but the browser is still in.
+  const real = clock.now;
+  clock.now = () => real() + 2 * 60 * 60 * 1000;
+  try {
+    assert.equal((await get(id, 0, cookie)).status, 200);
+    // Cookie gone (tab discarded, browser cleaned up): the stored token signs it in again.
+    const again = await joinAPI.POST(new Request(`${base}/api/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, token }) }));
+    assert.equal(again.status, 200);
+    assert.equal(again.headers.get('set-cookie').split(';')[0], cookie);
+    // An invented token does not.
+    const fake = await joinAPI.POST(new Request(`${base}/api/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, token: 'B'.repeat(43) }) }));
+    assert.equal(fake.status, 401);
+  } finally { clock.now = real; }
+
+  // Once Orgize ends the session, the token is useless.
+  await session.DELETE(new Request(`${base}/api/session?id=${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${SECRET}` } }));
+  const after = await joinAPI.POST(new Request(`${base}/api/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, token }) }));
+  assert.equal(after.status, 404);
+});
+
+test('only Orgize can remove someone, and that locks them out at once', async () => {
+  const id = newID(); const key = await importKey(newKey());
+  assert.equal((await createSession(id, await seal(key, recipe))).status, 201);
+  const lena = await join(id, PIN); const { token } = await lena.res.json();
+  const tom = await join(id, PIN);
+  const ref = b64u.encode(createHash('sha256').update(token).digest());
+  const del = (q, auth) => session.DELETE(new Request(`${base}/api/session?id=${id}&${q}`, { method: 'DELETE', headers: auth ? { Authorization: `Bearer ${auth}` } : {} }));
+
+  assert.equal((await del(`remove=${ref}`)).status, 401, 'friends cannot remove');
+  assert.equal((await del('remove=nope', SECRET)).status, 400);
+  assert.equal((await del(`remove=${ref}`, SECRET)).status, 200);
+
+  const out = await get(id, 0, lena.cookie);
+  assert.equal(out.status, 401);
+  assert.equal((await out.json()).removed, true);
+  const back = await joinAPI.POST(new Request(`${base}/api/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, token }) }));
+  assert.equal(back.status, 401);
+  assert.equal((await back.json()).removed, true);
+  assert.equal((await get(id, 0, tom.cookie)).status, 200, 'the others stay');
+  assert.equal((await get(id, 0)).status, 401);
+});
+
+test('timers only where the recipe names a time; Orgize can drop people from the list', async () => {
+  const state = emptyState();
+  apply(state, { t: 'recipe', recipe: { title: 'Curry', servings: 2, ingredients: [], steps: ['Marinieren', 'Braten', 'Kaputt'],
+    stepDetails: [{ ings: [], lines: ['30 Minuten marinieren'], minutes: 30, timer: 30 }, { ings: [], lines: ['Braten'], minutes: 8 },
+      { ings: [], lines: ['x'], timer: 'zehn' }] }, by: 'Mac' });
+  assert.deepEqual(state.recipe.layout.map((l) => l.timer), [30, null, null]);
+  assert.deepEqual(state.recipe.layout.map((l) => l.minutes), [30, 8, null]);
+  apply(state, { t: 'hello', by: 'Lena', ref: 'x' });
+  apply(state, { t: 'hello', by: 'Tom' });
+  apply(state, { t: 'leave', who: 'Lena', by: 'Mac' });
+  assert.deepEqual(state.people, ['Mac', 'Tom']);
 });

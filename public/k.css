@@ -132,3 +132,24 @@ footer { margin-top: 28px; }
 .primary { height: 44px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
 .primary:disabled { opacity: .5; cursor: default; }
 .error { color: var(--error); margin: 0; }
+
+/* Timers: a button on the step (only where the recipe names a time), and a bar at the bottom while one runs. */
+.step { position: relative; }
+.step.has-timer .card-button { padding-bottom: 56px; }
+.timer-button { position: absolute; right: 12px; bottom: 12px; height: 32px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--card); color: var(--fg); font: inherit; font-size: 13.5px; font-weight: 500;
+  font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+.timer-button.running { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.timer-button.rang { background: var(--accent); border-color: var(--accent); color: var(--on-accent); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.06); } }
+.timerbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom));
+  width: min(560px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 6px; z-index: 10; }
+.timer-chip { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 6px 0 14px; border-radius: 12px;
+  background: var(--fg); color: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); font-size: 14px; }
+.timer-chip.rang { background: var(--accent); color: var(--on-accent); animation: pulse 1s ease-in-out infinite; }
+.timer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-left { font-weight: 600; font-variant-numeric: tabular-nums; }
+.timer-stop { min-width: 40px; height: 36px; border: 0; border-radius: 8px; background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+main:has(.timerbar:not([hidden])) { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+@media (prefers-reduced-motion: reduce) { .timer-button.rang, .timer-chip.rang { animation: none; } }

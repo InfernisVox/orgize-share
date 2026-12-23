@@ -7,9 +7,11 @@
 ## Sicherheit
 
 - **Ende-zu-Ende verschlüsselt** (AES-256-GCM). Der Schlüssel steht nur im Link hinter dem `#`. Browser schicken diesen Teil nie an den Server, also sehen Vercel und Upstash nur verschlüsselte Einträge.
-- **6-stelliges Passwort** zusätzlich zum Link: Ohne es liefert der Server nichts aus, auch nichts Verschlüsseltes. Es gilt 30 Minuten, nach 10 Fehlversuchen ist es gesperrt. Wer sich angemeldet hat, bekommt ein HttpOnly-Cookie und bleibt für die Sitzung drin. Gespeichert wird nur ein mit `ORGIZE_SHARE_SECRET` verschlüsselter Hash.
+- **6-stelliges Passwort** zusätzlich zum Link: Ohne es liefert der Server nichts aus, auch nichts Verschlüsseltes. Es gilt 30 Minuten zum Beitreten, nach 10 Fehlversuchen ist es gesperrt. Wer sich angemeldet hat, bleibt drin, bis die Sitzung endet: HttpOnly-Cookie, dazu eine Kopie des Zugangs im Browser, mit der sich die Seite ohne Passwort neu anmeldet, falls das Cookie verloren geht (Handy hat den Tab verworfen). Gespeichert wird nur ein mit `ORGIZE_SHARE_SECRET` verschlüsselter Hash.
 - **Nur orguys** kann Sitzungen anlegen und beenden: Dafür braucht es `ORGIZE_SHARE_SECRET`. Freunde können nur Einträge an eine bestehende Sitzung anhängen.
 - **Sitzungen verfallen nach 24 Stunden** oder sofort mit „Beenden“ in orguys. Höchstens 3000 Einträge je Sitzung, Größen sind begrenzt.
+- **Leute entfernen:** In orguys neben dem Namen auf ✕. Der Zugang dieses Browsers gilt sofort nicht mehr (die Seite meldet sich mit dem Hash ihres Zugangs, verschlüsselt im „hello“), und ein noch gültiges Passwort wird ersetzt.
+- **Timer** gibt es nur bei Schritten, in deren Text eine Zeit steht („20 Minuten backen“). Sie laufen im Browser, überstehen ein Neuladen, halten den Bildschirm wach und klingeln. Bei gesperrtem Handy klingelt es erst, wenn die Seite wieder offen ist.
 - **Nur orguys beendet Sitzungen.** Teilnehmer haben alle denselben Schlüssel; Nachrichten wie „beenden“ aus dem Verlauf werden deshalb ignoriert.
 - **Schlüssel raus aus der Adresszeile:** Die Seite legt ihn nach dem Öffnen in den Speicher des Tabs und entfernt ihn aus der Adresse. Eine weitergeleitete Adresse ist damit nutzlos.
 - **Sparsam:** Der Live-Kanal fragt den Speicher etwa einmal pro Sekunde ab und pausiert, solange der Tab im Hintergrund ist.
