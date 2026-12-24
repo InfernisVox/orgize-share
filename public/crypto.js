@@ -140,7 +140,7 @@ function overview(list, ingCount) {
     const ings = Array.isArray(x.ings)
       ? [...new Set(x.ings.map(num).filter((n) => n !== null && Number.isInteger(n) && n >= 0 && n < ingCount))].slice(0, 30)
       : [];
-    return { ings, note: str(x.note, 200) };
+    return { ings, note: str(x.note, 200), condiment: x.condiment === true };
   });
 }
 
@@ -192,7 +192,7 @@ export function inLanguage(r, lang) {
 export function ingredientTotals(r) {
   const lines = r.overview && r.overview.some((o) => o.ings.length)
     ? r.overview.filter((o) => o.ings.length)
-    : r.ingredients.map((ing, k) => ({ ings: [k], note: ing.note }));
+    : r.ingredients.map((ing, k) => ({ ings: [k], note: ing.note, condiment: false }));
   return lines.map((o) => {
     const members = o.ings.map((k) => r.ingredients[k]);
     const amounts = [];
@@ -201,7 +201,7 @@ export function ingredientTotals(r) {
       const same = amounts.find((a) => a.unit.toLowerCase() === (m.unit || '').toLowerCase());
       if (same) same.amount += m.amount; else amounts.push({ amount: m.amount, unit: m.unit || '' });
     }
-    return { name: members[0].name || members[0].text, text: members[0].text, amounts, note: o.note || '' };
+    return { name: members[0].name || members[0].text, text: members[0].text, amounts, note: o.note || '', condiment: o.condiment === true };
   });
 }
 

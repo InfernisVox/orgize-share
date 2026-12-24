@@ -317,7 +317,16 @@ function render() {
   $('more').disabled = state.ended || state.servings >= 99;
 
   // Each ingredient once with the whole amount; below it what it is for ("Päckchen, Glasur").
-  $('ingredients').replaceChildren(...ingredientTotals(r).map((total) => {
+  // Real ingredients first, then seasoning (salt, spices, oil …) under a small heading; orguys sends that order.
+  const totals = ingredientTotals(r);
+  $('ingredients').replaceChildren(...totals.flatMap((total, k) => {
+    const items = [];
+    if (total.condiment && k > 0 && !totals[k - 1].condiment) {
+      const head = document.createElement('li');
+      head.className = 'group';
+      head.textContent = t('seasoning');
+      items.push(head);
+    }
     const li = document.createElement('li');
     const main = document.createElement('span');
     main.textContent = totalLine(total, r.servings, state.servings, lang);
@@ -328,7 +337,8 @@ function render() {
       note.textContent = total.note;
       li.append(note);
     }
-    return li;
+    items.push(li);
+    return items;
   }));
 
   const next = state.done.indexOf(false);

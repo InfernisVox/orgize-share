@@ -345,7 +345,7 @@ test('Ingredient list: each ingredient once with the whole amount and what it is
       { text: 'Pilze', amount: null, unit: '', name: 'Pilze', note: 'Päckchen' },
     ],
     steps: ['Würzen'],
-    overview: [{ ings: [0, 3], note: 'Päckchen, Salat' }, { ings: [1, 2, 99], note: 'Päckchen, Glasur' }, { ings: [4], note: 'Päckchen' }],
+    overview: [{ ings: [0, 3], note: 'Päckchen, Salat' }, { ings: [1, 2, 99], note: 'Päckchen, Glasur', condiment: true }, { ings: [4], note: 'Päckchen', condiment: 'yes' }],
     en: { title: 'Parcels', ingredients: [{ name: 'Salt', unit: 'tsp' }, { name: 'Cinnamon', unit: 'tsp' }, { name: 'Cinnamon', unit: 'pinch' },
       { name: 'Salt', unit: 'tsp' }, { name: 'Mushrooms', unit: '' }], steps: [], overview: ['Parcels, salad'] },
   } });
@@ -353,6 +353,7 @@ test('Ingredient list: each ingredient once with the whole amount and what it is
   assert.deepEqual(de.map((t) => totalLine(t, 4, 8)), ['3 TL Salz', '⅔ TL + 2 Prise Zimt', 'Pilze']);
   assert.deepEqual(de.map((t) => t.note), ['Päckchen, Salat', 'Päckchen, Glasur', 'Päckchen']);
   assert.deepEqual(s.recipe.overview[1].ings, [1, 2], 'indices outside the list are dropped');
+  assert.deepEqual(de.map((t) => t.condiment), [false, true, false], 'only a real true marks seasoning');
   const en = ingredientTotals(inLanguage(s.recipe, 'en'));
   assert.equal(totalLine(en[0], 4, 4, 'en'), '1 ½ tsp Salt');
   assert.deepEqual(en.map((t) => t.note), ['Parcels, salad', 'Päckchen, Glasur', 'Päckchen'], 'missing English stays German');
