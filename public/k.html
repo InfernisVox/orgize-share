@@ -17,59 +17,61 @@
     <header class="top">
       <div class="brand"><img class="logo" src="/logo.svg" alt="" width="30" height="30">orguys<span class="dot">.</span></div>
       <div class="top-right">
+        <button id="lang" type="button" class="theme lang" aria-label="Switch to English">EN</button>
         <button id="theme" type="button" class="theme" aria-label="Darstellung"></button>
-        <span id="status" class="pill">Verbinde …</span>
+        <span id="status" class="pill" data-i18n="connecting">Verbinde …</span>
       </div>
     </header>
 
     <section id="message" class="card message" hidden></section>
 
     <form id="login" class="card login" hidden autocomplete="off" novalidate>
-      <h1>Gemeinsam kochen</h1>
-      <p class="muted">Gib das 6-stellige Passwort ein, das du bekommen hast. Danach bleibst du drin, bis die Koch-Sitzung endet.</p>
+      <h1 data-i18n="cooking">Gemeinsam kochen</h1>
+      <p class="muted" data-i18n="loginText">Gib das 6-stellige Passwort ein, das du bekommen hast. Danach bleibst du drin, bis die Koch-Sitzung endet.</p>
       <input id="pin" inputmode="numeric" maxlength="7" autocomplete="one-time-code"
-             placeholder="000 000" aria-label="Passwort">
+             placeholder="000 000" aria-label="Passwort" data-i18n-aria="password">
       <p id="pin-error" class="error small" role="alert" hidden></p>
-      <button id="pin-go" type="submit" class="primary">Rezept öffnen</button>
+      <button id="pin-go" type="submit" class="primary" data-i18n="open">Rezept öffnen</button>
     </form>
 
     <section id="recipe" hidden>
       <h1 id="title"></h1>
       <p id="meta" class="muted"></p>
+      <p id="only-german" class="muted small" data-i18n="onlyGerman" hidden></p>
       <div class="people-row">
         <span id="people-count" class="muted small"></span>
-        <ul id="people" class="people" aria-label="Wer ist dabei"></ul>
+        <ul id="people" class="people" aria-label="Wer ist dabei" data-i18n-aria="who"></ul>
       </div>
 
       <div class="layout">
         <div class="card">
           <div class="row">
-            <h2>Zutaten</h2>
-            <div class="stepper" role="group" aria-label="Portionen">
-              <button id="less" type="button" aria-label="Weniger Portionen">−</button>
+            <h2 data-i18n="ingredients">Zutaten</h2>
+            <div class="stepper" role="group" aria-label="Portionen" data-i18n-aria="servingsLabel">
+              <button id="less" type="button" aria-label="Weniger Portionen" data-i18n-aria="fewer">−</button>
               <span id="servings"></span>
-              <button id="more" type="button" aria-label="Mehr Portionen">+</button>
+              <button id="more" type="button" aria-label="Mehr Portionen" data-i18n-aria="more">+</button>
             </div>
           </div>
           <ul id="ingredients" class="ingredients"></ul>
         </div>
 
         <div class="card">
-          <div class="row"><h2>Schritte</h2><span id="progress" class="muted small"></span></div>
+          <div class="row"><h2 data-i18n="steps">Schritte</h2><span id="progress" class="muted small"></span></div>
           <ol id="steps" class="steps"></ol>
         </div>
       </div>
 
       <div class="name">
-        <label for="name">Du kochst als</label>
-        <input id="name" maxlength="40" autocomplete="off" placeholder="Name">
-        <button id="reroll" type="button" class="ghost" title="Neuer Zufallsname" aria-label="Neuer Zufallsname">🎲</button>
+        <label for="name" data-i18n="cookAs">Du kochst als</label>
+        <input id="name" maxlength="40" autocomplete="off" placeholder="Name" data-i18n-placeholder="namePlaceholder">
+        <button id="reroll" type="button" class="ghost" title="Neuer Zufallsname" aria-label="Neuer Zufallsname" data-i18n-title="reroll" data-i18n-aria="reroll">🎲</button>
       </div>
     </section>
 
     <div id="timers" class="timerbar" role="status" aria-live="polite" hidden></div>
 
-    <footer class="muted small">
+    <footer class="muted small" data-i18n="footer">
       Ende-zu-Ende verschlüsselt: Der Schlüssel steht nur im Link, der Server sieht keine Inhalte.
       Die Sitzung endet nach 24 Stunden.
     </footer>

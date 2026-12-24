@@ -1,7 +1,8 @@
 // The page friends open: /k/<session id>#<key>. Decrypts the recipe, shows it, and keeps the
 // steps and servings in sync with everyone else (Server-Sent Events). All text goes in via
 // textContent, never as HTML.
-import { apply, avatar, clock, duration, emptyState, importKey, ingredientLine, open, randomName, scaledAmount, seal, tokenRef } from './crypto.js';
+import { apply, avatar, clock, duration, emptyState, importKey, inLanguage, ingredientLine, open, randomName, scaledAmount, seal, tokenRef } from './crypto.js';
+import { lang, setLang, t, translatePage } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const id = location.pathname.split('/').filter(Boolean)[1] || '';
@@ -78,20 +79,36 @@ nameInput.addEventListener('change', () => setName(nameInput.value || randomName
 $('reroll').addEventListener('click', () => setName(randomName(state.people)));
 const myName = () => name;
 
-function status(text, kind = '') {
+// Both take i18n keys and keep them, so switching the language redoes them.
+let shownStatus = ['connecting', ''];
+function status(textKey, kind = '') {
+  shownStatus = [textKey, kind];
   const el = $('status');
-  el.textContent = text;
+  el.textContent = t(textKey);
   el.className = `pill ${kind}`;
 }
 
-function message(title, text) {
+let shownMessage = null;
+function message(titleKey, textKey) {
+  shownMessage = [titleKey, textKey];
   const box = $('message');
   box.replaceChildren();
-  const h = document.createElement('h1'); h.textContent = title;
-  const p = document.createElement('p'); p.className = 'muted'; p.textContent = text;
+  const h = document.createElement('h1'); h.textContent = t(titleKey);
+  const p = document.createElement('p'); p.className = 'muted'; p.textContent = t(textKey);
   box.append(h, p);
   box.hidden = false;
 }
+
+// Each person's own language (button next to light/dark).
+translatePage();
+$('lang').addEventListener('click', () => {
+  setLang(lang === 'en' ? 'de' : 'en');
+  status(...shownStatus);
+  if (shownMessage && !$('message').hidden) message(...shownMessage);
+  if (!$('pin-error').hidden && shownPinError) loginError(shownPinError, ...shownPinArgs);
+  render();
+  updateTimers();
+});
 
 async function handle(index, blob) {
   if (seen.has(index)) return;
@@ -130,7 +147,7 @@ function gone() {
   source?.close();
   stopAllTimers();
   kept.drop('key', 'token', 'timers');
-  status('Beendet', 'off');
+  status('ended', 'off');
   render();
 }
 
@@ -162,15 +179,15 @@ function removed() {
   kept.drop('key', 'token', 'timers');
   $('recipe').hidden = true;
   $('login').hidden = true;
-  status('Entfernt', 'off');
-  message('Du bist nicht mehr dabei', 'Die Person, die das Rezept teilt, hat dich aus der Koch-Sitzung entfernt.');
+  status('removedPill', 'off');
+  message('removedTitle', 'removedText');
 }
 
 function ended() {
   $('login').hidden = true;
-  status('Beendet', 'off');
+  status('ended', 'off');
   kept.drop('key', 'token', 'timers');
-  message('Link abgelaufen', 'Diese Koch-Sitzung ist beendet oder älter als 24 Stunden.');
+  message('expiredTitle', 'expiredText');
 }
 
 
@@ -183,14 +200,14 @@ function renderPeople() {
     chip.className = `chip${n === me ? ' me' : ''}${shown.has(n) ? '' : ' fresh'}`;
     shown.add(n);
     const a = document.createElement('span'); a.className = 'animal'; a.textContent = avatar(n);
-    const t = document.createElement('span'); t.textContent = n;
-    chip.append(a, t);
-    if (n === me) { const d = document.createElement('small'); d.textContent = 'du'; chip.append(d); }
+    const label = document.createElement('span'); label.textContent = n;
+    chip.append(a, label);
+    if (n === me) { const d = document.createElement('small'); d.textContent = t('you'); chip.append(d); }
     const ticks = state.doneBy.filter((b, i) => b === n && state.done[i]).length;
     if (ticks) { const c = document.createElement('small'); c.textContent = `${ticks} ✓`; chip.append(c); }
     return chip;
   }));
-  $('people-count').textContent = names.length === 1 ? '1 Person dabei' : `${names.length} Personen dabei`;
+  $('people-count').textContent = t('people', names.length);
 }
 
 const el = (tag, cls, text) => {
@@ -209,7 +226,7 @@ function stepCard(r, i, current) {
   card.type = 'button';
   card.disabled = state.ended;
   card.setAttribute('aria-pressed', String(done));
-  card.setAttribute('aria-label', `Schritt ${i + 1}: ${text(r, i)} – ${done ? 'als nicht erledigt markieren' : 'abhaken'}`);
+  card.setAttribute('aria-label', t('stepAria', i + 1, text(r, i), done));
   card.addEventListener('click', () => {
     state.done[i] = !state.done[i]; // optimistic
     state.doneBy[i] = state.done[i] ? myName() : '';
@@ -229,7 +246,7 @@ function stepCard(r, i, current) {
       const ing = r.ingredients[k];
       const row = el('span', 'ing');
       const line = el('span', 'ing-line');
-      const amount = scaledAmount(ing, r.servings, state.servings);
+      const amount = scaledAmount(ing, r.servings, state.servings, lang);
       if (amount) line.append(el('b', '', amount), ' ');
       line.append(ing.name || ing.text);
       row.append(line);
@@ -250,25 +267,25 @@ function stepCard(r, i, current) {
   if (layout.minutes || layout.passive) {
     const badges = el('span', 'badges');
     if (layout.minutes) badges.append(el('span', 'badge', `⏱ ${duration(layout.minutes)}`));
-    if (layout.passive) badges.append(el('span', 'badge', '⏳ läuft nebenbei'));
+    if (layout.passive) badges.append(el('span', 'badge', t('passive')));
     what.append(badges);
   }
   // Who ticked it: small, under the step, with their animal.
   if (done && state.doneBy[i]) {
     const by = state.doneBy[i];
     const who = el('span', `by${fresh.has(i) ? ' fresh' : ''}`);
-    who.title = `Abgehakt von ${by}`;
-    who.append(el('span', 'animal', avatar(by)), el('span', '', by === myName() ? `${by} (du)` : by));
+    who.title = t('tickedBy', by);
+    who.append(el('span', 'animal', avatar(by)), el('span', '', by === myName() ? t('youSuffix', by) : by));
     what.append(who);
   }
   fresh.delete(i);
   card.append(what);
   li.append(card);
   // Timer only where the recipe names a time itself. A button of its own: the card already ticks the step.
-  const t = timers[i];
-  if (layout.timer && !state.ended && (!done || t)) {
+  const tm = timers[i];
+  if (layout.timer && !state.ended && (!done || tm)) {
     li.classList.add('has-timer');
-    const b = el('button', `timer-button${t ? (t.rang ? ' rang' : ' running') : ''}`);
+    const b = el('button', `timer-button${tm ? (tm.rang ? ' rang' : ' running') : ''}`);
     b.type = 'button';
     b.dataset.timer = String(i);
     b.dataset.minutes = String(layout.timer);
@@ -281,23 +298,27 @@ function stepCard(r, i, current) {
 
 const text = (r, i) => r.layout[i].lines.join(' · ');
 
+/** The recipe in this person's language (English only where orguys sent it along). */
+const shownRecipe = () => inLanguage(state.recipe, lang);
+
 function render() {
-  const r = state.recipe;
+  const r = shownRecipe();
   if (!r) return;
   $('recipe').hidden = false;
   $('message').hidden = !state.ended;
-  if (state.ended) message('Die Koch-Sitzung ist beendet', 'Danke fürs Mitkochen! Die Seite zeigt den letzten Stand.');
-  document.title = `${r.title} · Gemeinsam kochen`;
+  if (state.ended) message('endedTitle', 'endedText');
+  document.title = `${r.title} · ${t('cooking')}`;
   $('title').textContent = r.title;
-  $('meta').textContent = [r.minutes ? `${r.minutes} min` : '', `${r.steps.length} Schritte`].filter(Boolean).join(' · ');
+  $('meta').textContent = [r.minutes ? `${r.minutes} min` : '', t('stepCount', r.steps.length)].filter(Boolean).join(' · ');
+  $('only-german').hidden = !(lang === 'en' && !r.en);
   renderPeople();
-  $('servings').textContent = `${state.servings} ${state.servings === 1 ? 'Portion' : 'Portionen'}`;
+  $('servings').textContent = t('servings', state.servings);
   $('less').disabled = state.ended || state.servings <= 1;
   $('more').disabled = state.ended || state.servings >= 99;
 
   $('ingredients').replaceChildren(...r.ingredients.map((ing) => {
     const li = document.createElement('li');
-    li.textContent = ingredientLine(ing, r.servings, state.servings);
+    li.textContent = ingredientLine(ing, r.servings, state.servings, lang);
     return li;
   }));
 
@@ -317,7 +338,7 @@ function listen(from) {
   source?.close();
   nextIndex = from;
   source = new EventSource(`/api/stream?id=${encodeURIComponent(id)}&from=${from}`);
-  source.onopen = () => { if (!state.ended) status('Live', 'live'); };
+  source.onopen = () => { if (!state.ended) status('live', 'live'); };
   source.onmessage = async (ev) => {
     nextIndex = Math.max(nextIndex, Number(ev.lastEventId) + 1);
     await handle(Number(ev.lastEventId), ev.data);
@@ -326,7 +347,7 @@ function listen(from) {
   source.addEventListener('gone', gone);
   source.onerror = () => {
     if (state.ended) return;
-    status('Verbinde …');
+    status('connecting');
     checkAccess();
   };
 }
@@ -351,15 +372,15 @@ async function checkAccess() {
 
 async function start(retried = false) {
   if (!/^[A-Za-z0-9_-]{22}$/.test(id) || !keyText) {
-    status('Ungültig', 'off');
-    message('Link unvollständig', 'Der Link ist unvollständig. Bitte kopiere ihn noch einmal ganz, mit allem nach dem #.');
+    status('invalid', 'off');
+    message('linkTitle', 'linkText');
     return;
   }
   try {
     key = await importKey(keyText);
   } catch {
-    message('Link unvollständig', 'Der Schlüssel im Link fehlt oder ist beschädigt.');
-    status('Ungültig', 'off');
+    message('linkTitle', 'keyText');
+    status('invalid', 'off');
     return;
   }
   const res = await fetch(`/api/session?id=${encodeURIComponent(id)}&from=0`);
@@ -372,8 +393,8 @@ async function start(retried = false) {
   if (data.gone) { ended(); return; }
   for (const e of data.events) await handle(e.index, e.blob);
   if (!state.recipe) {
-    status('Fehler', 'off');
-    message('Rezept nicht lesbar', 'Der Schlüssel im Link passt nicht zu dieser Sitzung.');
+    status('error', 'off');
+    message('unreadableTitle', 'unreadableText');
     return;
   }
   render();
@@ -389,7 +410,7 @@ async function start(retried = false) {
 // No live connection while the tab is in the background (saves server requests); catch up when back.
 document.addEventListener('visibilitychange', () => {
   if (!source || state.ended) return;
-  if (document.hidden) { source.close(); status('Pausiert', 'off'); }
+  if (document.hidden) { source.close(); status('paused', 'off'); }
   else listen(nextIndex);
 });
 
@@ -424,22 +445,22 @@ function stopAllTimers() {
 }
 
 function stepTitle(i) {
-  const lines = state.recipe?.layout[i]?.lines || [];
-  return `Schritt ${Number(i) + 1}${lines[0] ? ` · ${lines[0]}` : ''}`;
+  const lines = shownRecipe()?.layout[i]?.lines || [];
+  return `${t('step', Number(i) + 1)}${lines[0] ? ` · ${lines[0]}` : ''}`;
 }
 
 function timerLabel(b, i, minutes) {
-  const t = timers[i];
-  if (!t) { b.textContent = `▶ Timer ${duration(minutes)}`; b.setAttribute('aria-label', `Timer ${duration(minutes)} starten`); return; }
-  b.textContent = t.rang ? '🔔 Fertig' : `⏱ ${clock((t.end - Date.now()) / 1000)}`;
-  b.setAttribute('aria-label', t.rang ? 'Timer fertig, beenden' : 'Timer beenden');
+  const tm = timers[i];
+  if (!tm) { b.textContent = `▶ Timer ${duration(minutes)}`; b.setAttribute('aria-label', t('timerStart', duration(minutes))); return; }
+  b.textContent = tm.rang ? t('timerDone') : `⏱ ${clock((tm.end - Date.now()) / 1000)}`;
+  b.setAttribute('aria-label', tm.rang ? t('timerDoneAria') : t('timerStop'));
 }
 
 /** Once a second: countdowns, the bar at the bottom, ringing. */
 function updateTimers() {
   let changed = false;
-  for (const [i, t] of Object.entries(timers)) {
-    if (!t.rang && t.end <= Date.now()) { t.rang = true; changed = true; }
+  for (const tm of Object.values(timers)) {
+    if (!tm.rang && tm.end <= Date.now()) { tm.rang = true; changed = true; }
   }
   if (changed) { saveTimers(); render(); }
   for (const b of document.querySelectorAll('[data-timer]')) {
@@ -449,22 +470,22 @@ function updateTimers() {
   const bar = $('timers');
   const entries = Object.entries(timers).sort((a, b) => a[1].end - b[1].end);
   bar.hidden = entries.length === 0;
-  bar.replaceChildren(...entries.map(([i, t]) => {
-    const row = el('div', `timer-chip${t.rang ? ' rang' : ''}`);
-    row.append(el('span', 'timer-icon', t.rang ? '🔔' : '⏱'), el('span', 'timer-title', stepTitle(i)),
-      el('span', 'timer-left', t.rang ? 'fertig' : clock((t.end - Date.now()) / 1000)));
-    const x = el('button', 'timer-stop', t.rang ? 'OK' : '✕');
+  bar.replaceChildren(...entries.map(([i, tm]) => {
+    const row = el('div', `timer-chip${tm.rang ? ' rang' : ''}`);
+    row.append(el('span', 'timer-icon', tm.rang ? '🔔' : '⏱'), el('span', 'timer-title', stepTitle(i)),
+      el('span', 'timer-left', tm.rang ? t('timerLeftDone') : clock((tm.end - Date.now()) / 1000)));
+    const x = el('button', 'timer-stop', tm.rang ? 'OK' : '✕');
     x.type = 'button';
-    x.setAttribute('aria-label', t.rang ? 'Timer bestätigen' : 'Timer beenden');
+    x.setAttribute('aria-label', tm.rang ? t('timerConfirm') : t('timerStop'));
     x.addEventListener('click', () => stopTimer(i));
     row.append(x);
     return row;
   }));
-  const anyRang = entries.some(([, t]) => t.rang);
+  const anyRang = entries.some(([, tm]) => tm.rang);
   if (anyRang && !ringing) ring();
   if (!anyRang && ringing) { clearInterval(ringing); ringing = null; }
-  document.title = anyRang ? '🔔 Timer fertig' : state.recipe ? `${state.recipe.title} · Gemeinsam kochen` : document.title;
-  keepAwake(entries.some(([, t]) => !t.rang));
+  document.title = anyRang ? t('timerTitle') : state.recipe ? `${shownRecipe().title} · ${t('cooking')}` : t('pageTitle');
+  keepAwake(entries.some(([, tm]) => !tm.rang));
 }
 setInterval(updateTimers, 1000);
 
@@ -516,19 +537,23 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) upda
 
 // ---- password ----
 
-function loginError(text) {
+// Takes an i18n key (and its arguments), so a language switch can redo it.
+let shownPinError = '';
+let shownPinArgs = [];
+function loginError(key, ...args) {
+  shownPinError = key; shownPinArgs = args;
   const el = $('pin-error');
-  el.textContent = text;
-  el.hidden = !text;
+  el.textContent = key ? t(key, ...args) : '';
+  el.hidden = !key;
 }
 
 function showLogin(info = {}) {
   $('recipe').hidden = true;
   $('message').hidden = true;
   $('login').hidden = false;
-  status('Passwort', 'off');
-  if (info.locked) loginError('Zu viele falsche Versuche. Bitte um ein neues Passwort.');
-  else if (info.expired) loginError('Das Passwort ist abgelaufen. Bitte um ein neues.');
+  status('password', 'off');
+  if (info.locked) loginError('locked');
+  else if (info.expired) loginError('pinExpired');
   $('pin').focus();
 }
 
@@ -541,7 +566,7 @@ $('pin').addEventListener('input', () => {
 $('login').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const pin = $('pin').value.replace(/\D/g, '');
-  if (pin.length !== 6) { loginError('Das Passwort hat 6 Ziffern.'); return; }
+  if (pin.length !== 6) { loginError('pinDigits'); return; }
   $('pin-go').disabled = true;
   try {
     const res = await fetch('/api/join', {
@@ -555,14 +580,13 @@ $('login').addEventListener('submit', async (ev) => {
       await start(); return;
     }
     if (res.status === 401) {
-      loginError(info.locked ? 'Zu viele falsche Versuche. Bitte um ein neues Passwort.'
-        : `Falsches Passwort. Noch ${info.left} ${info.left === 1 ? 'Versuch' : 'Versuche'}.`);
-    } else if (res.status === 410) loginError('Das Passwort ist abgelaufen. Bitte um ein neues.');
-    else if (res.status === 429) loginError('Zu viele falsche Versuche. Bitte um ein neues Passwort.');
+      if (info.locked) loginError('locked'); else loginError('wrongPin', info.left);
+    } else if (res.status === 410) loginError('pinExpired');
+    else if (res.status === 429) loginError('locked');
     else if (res.status === 404) ended();
-    else loginError('Das hat nicht geklappt. Bitte noch einmal versuchen.');
+    else loginError('failed');
   } catch {
-    loginError('Keine Verbindung. Bitte noch einmal versuchen.');
+    loginError('offline');
   } finally {
     $('pin-go').disabled = false;
   }

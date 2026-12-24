@@ -6,7 +6,7 @@ import * as stream from '../api/stream.js';
 import * as joinAPI from '../api/join.js';
 import { resetMemory } from '../lib/store.js';
 import { clock } from '../lib/session.js';
-import { apply, b64u, emptyState, importKey, ingredientLine, open, seal } from '../public/crypto.js';
+import { apply, b64u, emptyState, importKey, inLanguage, ingredientLine, open, seal } from '../public/crypto.js';
 
 const SECRET = process.env.ORGIZE_SHARE_SECRET;
 const base = 'http://local.test';
@@ -154,6 +154,34 @@ test('state ignores malformed events and clamps values', () => {
   assert.equal(s.ended, false, 'participants cannot end the session');
   for (let i = 0; i < 40; i++) apply(s, { t: 'hello', by: `Gast ${i}` });
   assert.equal(s.people.length, 20);
+});
+
+test('English version: each person picks it, German stays, missing texts fall back', () => {
+  const s = emptyState();
+  apply(s, { t: 'recipe', recipe: {
+    title: 'Nudeln', servings: 2,
+    ingredients: [{ text: '1,5 EL Öl', amount: 1.5, unit: 'EL', name: 'Öl' }, { text: '1 Zehe Knoblauch', amount: 1, unit: 'Zehe', name: 'Knoblauch' }],
+    steps: ['Wasser kochen. Nudeln garen.', 'Abgießen'],
+    stepDetails: [{ ings: [0], lines: ['Wasser kochen', 'Nudeln garen'], timer: 10 }, { ings: [1], lines: ['Abgießen'] }],
+    en: { title: 'Pasta', ingredients: [{ text: '1.5 tbsp oil', name: 'Oil', unit: 'tbsp' }, { text: '', name: 'Garlic', unit: 'clove' }],
+      steps: ['Boil water. Cook pasta.'], lines: [['Boil water', 'Cook pasta']] },
+  } });
+  assert.equal(inLanguage(s.recipe, 'de'), s.recipe);
+  const en = inLanguage(s.recipe, 'en');
+  assert.equal(en.title, 'Pasta');
+  assert.equal(s.recipe.title, 'Nudeln', 'the shared state stays German');
+  assert.deepEqual(en.ingredients.map((i) => i.name), ['Oil', 'Garlic']);
+  assert.equal(ingredientLine(en.ingredients[0], 2, 3, 'en'), '2 ¼ tbsp Oil');
+  assert.equal(ingredientLine({ amount: 0.6, unit: 'kg', name: 'x' }, 1, 2, 'en'), '1.2 kg x');
+  assert.deepEqual(en.layout[0].lines, ['Boil water', 'Cook pasta']);
+  assert.equal(en.layout[0].timer, 10);
+  assert.deepEqual(en.layout[1].lines, ['Abgießen'], 'no English text: German');
+  assert.equal(en.ingredients[1].text, '1 Zehe Knoblauch');
+
+  const old = emptyState();
+  apply(old, recipe);
+  assert.equal(old.recipe.en, null);
+  assert.equal(inLanguage(old.recipe, 'en'), old.recipe, 'older orguys: German only');
 });
 
 test('wrong passwords count, lock after 10, a new password unlocks', async () => {

@@ -2,7 +2,8 @@
 (() => {
   const KEY = 'orgize-theme';
   const modes = ['auto', 'light', 'dark'];
-  const labels = { auto: 'Wie System', light: 'Hell', dark: 'Dunkel' };
+  let labels = { auto: 'Wie System', light: 'Hell', dark: 'Dunkel', click: 'klicken zum Wechseln' };
+  let title = 'Darstellung';
   const icons = { auto: '◐', light: '☀︎', dark: '☾' };
   let mode = 'auto';
   try { mode = localStorage.getItem(KEY) || 'auto'; } catch {}
@@ -13,11 +14,13 @@
     const b = document.getElementById('theme');
     if (b) {
       b.textContent = icons[mode];
-      b.title = `Darstellung: ${labels[mode]}`;
-      b.setAttribute('aria-label', `Darstellung: ${labels[mode]} (klicken zum Wechseln)`);
+      b.title = `${title}: ${labels[mode]}`;
+      b.setAttribute('aria-label', `${title}: ${labels[mode]} (${labels.click})`);
     }
   };
   apply();
+  // The cooking page passes its language's words (i18n.js).
+  window.orgizeTheme = { label(words, heading) { labels = words; title = heading; apply(); } };
   document.addEventListener('DOMContentLoaded', () => {
     apply();
     document.getElementById('theme')?.addEventListener('click', () => {

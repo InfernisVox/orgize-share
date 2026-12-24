@@ -95,6 +95,7 @@ export function apply(state, e) {
         steps,
         layout,
         hasLayout: details.length > 0,
+        en: english(r.en, steps.length, ingCount),
       };
       state.servings = state.recipe.servings;
       state.done = Array.isArray(e.done) ? steps.map((_, i) => e.done[i] === true) : steps.map(() => false);
@@ -127,8 +128,47 @@ export function apply(state, e) {
   return state;
 }
 
-/** "½", "1 ¾", "250", "1,5" — the same as orguys (RecipeFormat.amount). */
-export function formatAmount(a) {
+/** The English version orguys can send along (same order as the German texts), or null. */
+function english(en, stepCount, ingCount) {
+  if (!en || typeof en !== 'object') return null;
+  const ings = Array.isArray(en.ingredients) ? en.ingredients : [];
+  const steps = Array.isArray(en.steps) ? en.steps : [];
+  const lines = Array.isArray(en.lines) ? en.lines : [];
+  return {
+    title: str(en.title, 200),
+    ingredients: Array.from({ length: ingCount }, (_, k) => {
+      const x = ings[k] && typeof ings[k] === 'object' ? ings[k] : {};
+      return { text: str(x.text, 300), name: str(x.name, 200), note: str(x.note, 200),
+        unit: typeof x.unit === 'string' ? x.unit.slice(0, 30) : null };
+    }),
+    steps: Array.from({ length: stepCount }, (_, i) => str(steps[i], 2000)),
+    lines: Array.from({ length: stepCount }, (_, i) =>
+      (Array.isArray(lines[i]) ? lines[i].slice(0, 20).map((l) => str(l, 600)).filter(Boolean) : [])),
+  };
+}
+
+/**
+ * The recipe as one person reads it: 'en' takes the English texts where orguys sent them
+ * (each missing one stays German), anything else the recipe as it is. Amounts, layout and ticks are shared.
+ */
+export function inLanguage(r, lang) {
+  if (!r || lang !== 'en' || !r.en) return r;
+  const e = r.en;
+  return {
+    ...r,
+    title: e.title || r.title,
+    ingredients: r.ingredients.map((ing, k) => {
+      const x = e.ingredients[k];
+      return { ...ing, text: x.text || ing.text, name: x.name || ing.name, note: x.note || ing.note,
+        unit: x.unit === null ? ing.unit : x.unit };
+    }),
+    steps: r.steps.map((s, i) => e.steps[i] || s),
+    layout: r.layout.map((l, i) => ({ ...l, lines: e.lines[i].length ? e.lines[i] : e.steps[i] ? [e.steps[i]] : l.lines })),
+  };
+}
+
+/** "½", "1 ¾", "250", "1,5" — the same as orguys (RecipeFormat.amount); "1.5" in English. */
+export function formatAmount(a, lang = 'de') {
   const fractions = [[0.25, '¼'], [1 / 3, '⅓'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾']];
   const whole = Math.floor(a);
   const frac = a - whole;
@@ -136,18 +176,18 @@ export function formatAmount(a) {
   if (f && a < 10) return whole > 0 ? `${whole} ${f[1]}` : f[1];
   if (a >= 10) return String(Math.round(a));
   const r = Math.round(a * 10) / 10;
-  return Number.isInteger(r) ? String(r) : r.toFixed(1).replace('.', ',');
+  return Number.isInteger(r) ? String(r) : lang === 'en' ? r.toFixed(1) : r.toFixed(1).replace('.', ',');
 }
 
 /** Amount with unit scaled from the recipe's servings to `servings` ("200 g"), or '' without amount. */
-export function scaledAmount(ing, base, servings) {
+export function scaledAmount(ing, base, servings, lang = 'de') {
   if (ing.amount === null || !base) return '';
-  return [formatAmount((ing.amount * servings) / base), ing.unit].filter(Boolean).join(' ');
+  return [formatAmount((ing.amount * servings) / base, lang), ing.unit].filter(Boolean).join(' ');
 }
 
 /** "200 g Mehl" scaled from the recipe's servings to `servings`. */
-export function ingredientLine(ing, base, servings) {
-  const amount = scaledAmount(ing, base, servings);
+export function ingredientLine(ing, base, servings, lang = 'de') {
+  const amount = scaledAmount(ing, base, servings, lang);
   if (!amount) return ing.text || ing.name;
   return [amount, ing.name].filter(Boolean).join(' ');
 }
@@ -166,7 +206,7 @@ export async function tokenRef(token) {
 }
 
 /** "1 h 15 min" / "25 min". */
-export function duration(m) {
+export function duration(m) { // same in German and English
   return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 }
 
