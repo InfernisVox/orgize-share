@@ -6,7 +6,7 @@ import * as stream from '../api/stream.js';
 import * as joinAPI from '../api/join.js';
 import { resetMemory } from '../lib/store.js';
 import { clock } from '../lib/session.js';
-import { apply, b64u, emptyState, importKey, inLanguage, ingredientLine, open, seal } from '../public/crypto.js';
+import { apply, b64u, emptyState, importKey, inLanguage, ingredientLine, ingredientTotals, open, seal, totalLine } from '../public/crypto.js';
 
 const SECRET = process.env.ORGIZE_SHARE_SECRET;
 const base = 'http://local.test';
@@ -331,4 +331,34 @@ test('timers only where the recipe names a time; Orgize can drop people from the
   apply(state, { t: 'hello', by: 'Tom' });
   apply(state, { t: 'leave', who: 'Lena', by: 'Mac' });
   assert.deepEqual(state.people, ['Mac', 'Tom']);
+});
+
+test('Ingredient list: each ingredient once with the whole amount and what it is for', () => {
+  const s = emptyState();
+  apply(s, { t: 'recipe', recipe: {
+    title: 'Päckchen', servings: 4,
+    ingredients: [
+      { text: '½ TL Salz', amount: 0.5, unit: 'TL', name: 'Salz', note: 'Päckchen' },
+      { text: '⅓ TL Zimt', amount: 1 / 3, unit: 'TL', name: 'Zimt', note: 'Päckchen' },
+      { text: '1 Prise Zimt', amount: 1, unit: 'Prise', name: 'Zimt', note: 'Glasur' },
+      { text: '1 TL Salz', amount: 1, unit: 'TL', name: 'Salz', note: 'Salat' },
+      { text: 'Pilze', amount: null, unit: '', name: 'Pilze', note: 'Päckchen' },
+    ],
+    steps: ['Würzen'],
+    overview: [{ ings: [0, 3], note: 'Päckchen, Salat' }, { ings: [1, 2, 99], note: 'Päckchen, Glasur' }, { ings: [4], note: 'Päckchen' }],
+    en: { title: 'Parcels', ingredients: [{ name: 'Salt', unit: 'tsp' }, { name: 'Cinnamon', unit: 'tsp' }, { name: 'Cinnamon', unit: 'pinch' },
+      { name: 'Salt', unit: 'tsp' }, { name: 'Mushrooms', unit: '' }], steps: [], overview: ['Parcels, salad'] },
+  } });
+  const de = ingredientTotals(s.recipe);
+  assert.deepEqual(de.map((t) => totalLine(t, 4, 8)), ['3 TL Salz', '⅔ TL + 2 Prise Zimt', 'Pilze']);
+  assert.deepEqual(de.map((t) => t.note), ['Päckchen, Salat', 'Päckchen, Glasur', 'Päckchen']);
+  assert.deepEqual(s.recipe.overview[1].ings, [1, 2], 'indices outside the list are dropped');
+  const en = ingredientTotals(inLanguage(s.recipe, 'en'));
+  assert.equal(totalLine(en[0], 4, 4, 'en'), '1 ½ tsp Salt');
+  assert.deepEqual(en.map((t) => t.note), ['Parcels, salad', 'Päckchen, Glasur', 'Päckchen'], 'missing English stays German');
+
+  const old = emptyState();
+  apply(old, recipe);
+  assert.equal(old.recipe.overview, null);
+  assert.equal(ingredientTotals(old.recipe).length, old.recipe.ingredients.length, 'older orguys: one line per ingredient');
 });

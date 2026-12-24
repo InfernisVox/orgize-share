@@ -1,7 +1,7 @@
 // The page friends open: /k/<session id>#<key>. Decrypts the recipe, shows it, and keeps the
 // steps and servings in sync with everyone else (Server-Sent Events). All text goes in via
 // textContent, never as HTML.
-import { apply, avatar, clock, duration, emptyState, importKey, inLanguage, ingredientLine, open, randomName, scaledAmount, seal, tokenRef } from './crypto.js';
+import { apply, avatar, clock, duration, emptyState, importKey, inLanguage, ingredientTotals, totalLine, open, randomName, scaledAmount, seal, tokenRef } from './crypto.js';
 import { lang, setLang, t, translatePage } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -316,9 +316,18 @@ function render() {
   $('less').disabled = state.ended || state.servings <= 1;
   $('more').disabled = state.ended || state.servings >= 99;
 
-  $('ingredients').replaceChildren(...r.ingredients.map((ing) => {
+  // Each ingredient once with the whole amount; below it what it is for ("Päckchen, Glasur").
+  $('ingredients').replaceChildren(...ingredientTotals(r).map((total) => {
     const li = document.createElement('li');
-    li.textContent = ingredientLine(ing, r.servings, state.servings, lang);
+    const main = document.createElement('span');
+    main.textContent = totalLine(total, r.servings, state.servings, lang);
+    li.append(main);
+    if (total.note) {
+      const note = document.createElement('span');
+      note.className = 'note';
+      note.textContent = total.note;
+      li.append(note);
+    }
     return li;
   }));
 

@@ -95,7 +95,8 @@ export function apply(state, e) {
         steps,
         layout,
         hasLayout: details.length > 0,
-        en: english(r.en, steps.length, ingCount),
+        overview: overview(r.overview, ingCount),
+        en: english(r.en, steps.length, ingCount, Array.isArray(r.overview) ? Math.min(r.overview.length, 120) : 0),
       };
       state.servings = state.recipe.servings;
       state.done = Array.isArray(e.done) ? steps.map((_, i) => e.done[i] === true) : steps.map(() => false);
@@ -128,8 +129,23 @@ export function apply(state, e) {
   return state;
 }
 
+/**
+ * The ingredient list with each ingredient once, as orguys sends it: lines of ingredient indices plus what
+ * they are for ("Päckchen, Glasur"). null from older orguys versions (then one line per ingredient).
+ */
+function overview(list, ingCount) {
+  if (!Array.isArray(list)) return null;
+  return list.slice(0, 120).map((o) => {
+    const x = o && typeof o === 'object' ? o : {};
+    const ings = Array.isArray(x.ings)
+      ? [...new Set(x.ings.map(num).filter((n) => n !== null && Number.isInteger(n) && n >= 0 && n < ingCount))].slice(0, 30)
+      : [];
+    return { ings, note: str(x.note, 200) };
+  });
+}
+
 /** The English version orguys can send along (same order as the German texts), or null. */
-function english(en, stepCount, ingCount) {
+function english(en, stepCount, ingCount, overviewCount = 0) {
   if (!en || typeof en !== 'object') return null;
   const ings = Array.isArray(en.ingredients) ? en.ingredients : [];
   const steps = Array.isArray(en.steps) ? en.steps : [];
@@ -144,6 +160,7 @@ function english(en, stepCount, ingCount) {
     steps: Array.from({ length: stepCount }, (_, i) => str(steps[i], 2000)),
     lines: Array.from({ length: stepCount }, (_, i) =>
       (Array.isArray(lines[i]) ? lines[i].slice(0, 20).map((l) => str(l, 600)).filter(Boolean) : [])),
+    overview: Array.from({ length: overviewCount }, (_, i) => (Array.isArray(en.overview) ? str(en.overview[i], 200) : '')),
   };
 }
 
@@ -164,7 +181,37 @@ export function inLanguage(r, lang) {
     }),
     steps: r.steps.map((s, i) => e.steps[i] || s),
     layout: r.layout.map((l, i) => ({ ...l, lines: e.lines[i].length ? e.lines[i] : e.steps[i] ? [e.steps[i]] : l.lines })),
+    overview: r.overview && r.overview.map((o, i) => ({ ...o, note: e.overview?.[i] || o.note })),
   };
+}
+
+/**
+ * The ingredient list to show: each ingredient once with what it is for (from orguys' overview),
+ * else one line per ingredient. `amounts` are summed per unit ("1 EL + 1 TL" stays two).
+ */
+export function ingredientTotals(r) {
+  const lines = r.overview && r.overview.some((o) => o.ings.length)
+    ? r.overview.filter((o) => o.ings.length)
+    : r.ingredients.map((ing, k) => ({ ings: [k], note: ing.note }));
+  return lines.map((o) => {
+    const members = o.ings.map((k) => r.ingredients[k]);
+    const amounts = [];
+    for (const m of members) {
+      if (m.amount === null) continue;
+      const same = amounts.find((a) => a.unit.toLowerCase() === (m.unit || '').toLowerCase());
+      if (same) same.amount += m.amount; else amounts.push({ amount: m.amount, unit: m.unit || '' });
+    }
+    return { name: members[0].name || members[0].text, text: members[0].text, amounts, note: o.note || '' };
+  });
+}
+
+/** "1 ½ TL Salz", "⅓ TL + 1 Prise Zimt", scaled from `base` to `servings` servings. */
+export function totalLine(total, base, servings, lang = 'de') {
+  if (!total.amounts.length || !base) return total.text || total.name;
+  const amount = total.amounts
+    .map((a) => [formatAmount((a.amount * servings) / base, lang), a.unit].filter(Boolean).join(' '))
+    .join(' + ');
+  return [amount, total.name].filter(Boolean).join(' ');
 }
 
 /** "½", "1 ¾", "250", "1,5" — the same as orguys (RecipeFormat.amount); "1.5" in English. */
