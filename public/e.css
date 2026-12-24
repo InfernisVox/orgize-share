@@ -1,0 +1,21 @@
+.narrow { max-width: 620px; }
+#list .people { margin-top: 12px; }
+.add { display: flex; gap: 8px; margin: 16px 0 8px; }
+.add input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--card); color: var(--fg); font: inherit; font-size: 16px; }
+.plus { width: 48px; height: 48px; border: 0; border-radius: var(--radius); background: var(--accent); color: #fff; font-size: 24px; cursor: pointer; }
+.add input:focus-visible, .plus:focus-visible, .item-button:focus-visible, .remove:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+.group { margin-top: 12px; padding: 14px 8px 6px; }
+.group h2 { padding: 0 10px 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.items { list-style: none; margin: 0; padding: 0; }
+.item { display: flex; align-items: center; border-top: 1px solid var(--border); }
+.item:first-child { border-top: 0; }
+.item-button { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 10px; cursor: pointer; border-radius: 8px; }
+.item-button:disabled { cursor: default; opacity: .6; }
+.check { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; font-size: 14px; color: #fff; }
+.item.done .check { background: var(--accent); border-color: var(--accent); }
+.emoji { font-size: 20px; }
+.item-name { font-size: 16px; overflow-wrap: anywhere; }
+.item.done .item-name { text-decoration: line-through; color: var(--muted); }
+.remove { width: 44px; height: 44px; flex: none; border: 0; background: none; color: var(--muted); font-size: 14px; cursor: pointer; border-radius: 8px; }

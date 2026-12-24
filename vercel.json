@@ -1,7 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
-  "rewrites": [{ "source": "/k/:id", "destination": "/k.html" }],
+  "rewrites": [
+    { "source": "/k/:id", "destination": "/k.html" },
+    { "source": "/e/:id", "destination": "/e.html" }
+  ],
   "functions": {
     "api/session.js": { "maxDuration": 10 },
     "api/stream.js": { "maxDuration": 30 },
@@ -23,6 +26,7 @@
       ]
     },
     { "source": "/k/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/e/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
     { "source": "/api/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
   ]
 }

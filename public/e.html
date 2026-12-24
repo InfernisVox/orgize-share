@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>Einkaufsliste · orguys</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/k.css">
+  <link rel="stylesheet" href="/e.css">
+  <script type="module" src="/e.js"></script>
+</head>
+<body>
+  <main id="app" class="narrow">
+    <header class="top">
+      <div class="brand"><span class="logo" aria-hidden="true"></span>orguys</div>
+      <div class="top-right">
+        <button id="theme" type="button" class="theme" aria-label="Darstellung"></button>
+        <span id="status" class="pill" role="status">Verbinde …</span>
+      </div>
+    </header>
+    <section id="message" class="card message" hidden></section>
+    <form id="login" class="card login" hidden autocomplete="off" novalidate>
+      <h1>Einkaufsliste</h1>
+      <p class="muted">Gib das 6-stellige Passwort ein, das du bekommen hast. Es gilt 30 Minuten.</p>
+      <input id="pin" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" aria-label="Passwort">
+      <p id="pin-error" class="error small" role="alert" hidden></p>
+      <button id="pin-go" type="submit" class="primary">Liste öffnen</button>
+    </form>
+    <section id="list" hidden>
+      <h1>Einkaufsliste</h1>
+      <p id="meta" class="muted"></p>
+      <ul id="people" class="people" aria-label="Wer ist dabei"></ul>
+      <form id="add" class="add" autocomplete="off">
+        <input id="new" maxlength="120" placeholder="Hinzufügen, z. B. 2 l Milch" aria-label="Artikel hinzufügen">
+        <button type="submit" class="plus" aria-label="Hinzufügen">+</button>
+      </form>
+      <p id="error" class="error small" role="alert" hidden></p>
+      <div id="groups"></div>
+      <div class="name"><label for="name">Du bist</label><input id="name" maxlength="40" autocomplete="off"></div>
+    </section>
+    <footer class="muted small">
+      Ende-zu-Ende verschlüsselt: Der Schlüssel steht nur im Link, der Server sieht keine Inhalte.
+      Der Link gilt höchstens 24 Stunden.
+    </footer>
+  </main>
+</body>
+</html>

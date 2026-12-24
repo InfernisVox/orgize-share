@@ -30,6 +30,7 @@
 | Pfad | Zweck |
 |---|---|
 | `public/k.html`, `k.js`, `k.css` | Seite für Freunde: `/k/<id>#<schlüssel>` |
+| `public/e.html`, `e.js`, `e.css`, `list.js` | Geteilte Einkaufsliste: `/e/<id>#<schlüssel>` (Ablauf und Verschlüsselung wie beim Kochen) |
 | `public/crypto.js` | Verschlüsselung und Sitzungszustand (auch in den Tests) |
 | `api/session.js` | `GET` lesen, `POST` anhängen bzw. anlegen (nur orguys), `DELETE` beenden (nur orguys) |
 | `api/join.js` | Passwort prüfen, Sitzungs-Cookie setzen |

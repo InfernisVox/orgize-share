@@ -1,5 +1,5 @@
 // Local stand-in for Vercel (only for development and tests): static files from public/,
-// /k/<id> → k.html, /api/* → the same handlers Vercel runs. Listens on 127.0.0.1 only.
+// /k/<id> → k.html, /e/<id> → e.html, /api/* → the same handlers Vercel runs. Listens on 127.0.0.1 only.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -35,7 +35,7 @@ createServer(async (req, res) => {
     res.end();
     return;
   }
-  let path = url.pathname.startsWith('/k/') ? '/k.html' : url.pathname === '/' ? '/index.html' : url.pathname;
+  let path = url.pathname.startsWith('/k/') ? '/k.html' : url.pathname.startsWith('/e/') ? '/e.html' : url.pathname === '/' ? '/index.html' : url.pathname;
   if (!extname(path)) path += '.html';
   const file = normalize(join(root, path));
   if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
