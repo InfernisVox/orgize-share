@@ -95,6 +95,11 @@ p { margin: 0; line-height: 1.5; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--fill); color: var(--muted); }
 
+/* Between the parts of the method: "Glasur" and a line. */
+.steps .divider { display: flex; align-items: center; gap: 12px; margin: 16px 0 2px; font-size: 14px; font-weight: 600; }
+.steps .divider:first-child { margin-top: 2px; }
+.steps .divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+
 /* Who ticked the step: small, under it, with their animal. */
 .by { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .by .animal { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--fill); font-size: 11px; }
@@ -145,14 +150,31 @@ footer { margin-top: 28px; }
 .timer-button.running { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .timer-button.rang { background: var(--accent); border-color: var(--accent); color: var(--on-accent); animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.06); } }
+.row-right { display: flex; align-items: center; gap: 10px; }
+.small-button { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg);
+  font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.timer-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; padding: 12px; border-radius: 12px; background: var(--fill); }
+.timer-form input { width: 100%; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg);
+  font: inherit; font-size: 16px; }
+.timer-form input:focus { outline: 2px solid var(--line); outline-offset: 0; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.presets .small-button { height: 40px; padding: 0; }
+.own { display: flex; gap: 8px; }
+.own .primary { height: 40px; padding: 0 18px; }
 .timerbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom));
-  width: min(560px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 6px; z-index: 10; }
-.timer-chip { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 6px 0 14px; border-radius: 12px;
+  width: min(560px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 6px; z-index: 10;
+  max-height: 45vh; overflow-y: auto; } /* many timers: the list scrolls */
+.timer-chip { flex: none; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 6px 0 14px; border-radius: 12px;
   background: var(--fg); color: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); font-size: 14px; }
 .timer-chip.rang { background: var(--accent); color: var(--on-accent); animation: pulse 1s ease-in-out infinite; }
+.timerbar.many { gap: 4px; max-height: 32vh; }
+.timerbar.many .timer-chip { height: 38px; font-size: 13.5px; padding-right: 4px; }
+.timerbar.many .timer-stop { height: 30px; }
 .timer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-by { font-size: 12px; opacity: .7; white-space: nowrap; }
 .timer-left { font-weight: 600; font-variant-numeric: tabular-nums; }
 .timer-stop { min-width: 40px; height: 36px; border: 0; border-radius: 8px; background: color-mix(in srgb, currentColor 16%, transparent);
   color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
-main:has(.timerbar:not([hidden])) { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+main:has(.timerbar:not([hidden])) { padding-bottom: calc(34vh + env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: reduce) { .timer-button.rang, .timer-chip.rang { animation: none; } }
+@media (max-width: 600px) { .timer-by { display: none; } } /* the time matters more than who started it */

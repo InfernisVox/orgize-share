@@ -41,8 +41,11 @@ export async function open(key, blob) {
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+export const MAX_TIMERS = 20;
+
 export function emptyState() {
-  return { recipe: null, servings: 0, done: [], doneBy: [], people: [], ended: false };
+  return { recipe: null, servings: 0, done: [], doneBy: [], people: [], ended: false,
+    timers: {}, stopped: new Set() }; // timers: id → { step, title, minutes, end (ms), by }
 }
 
 /** Applies one decrypted event. Unknown or malformed events are ignored. */
@@ -58,6 +61,7 @@ export function apply(state, e) {
       else state.people[at] = by;
     }
     state.doneBy = state.doneBy.map((n) => (n === was ? by : n));
+    for (const tm of Object.values(state.timers)) if (tm.by === was) tm.by = by;
   }
   if (by && e.t !== 'leave' && !state.people.includes(by) && state.people.length < 20) state.people.push(by);
   switch (e.t) {
@@ -96,6 +100,7 @@ export function apply(state, e) {
         layout,
         hasLayout: details.length > 0,
         overview: overview(r.overview, ingCount),
+        sections: sections(r.sections, steps.length),
         en: english(r.en, steps.length, ingCount, Array.isArray(r.overview) ? Math.min(r.overview.length, 120) : 0),
       };
       state.servings = state.recipe.servings;
@@ -113,6 +118,21 @@ export function apply(state, e) {
     case 'servings': {
       const n = num(e.n);
       if (n !== null && n >= 1 && n <= 99) state.servings = Math.round(n);
+      break;
+    }
+    case 'timer': {
+      // Sent once with the moment it ends; stopping or confirming it anywhere removes it everywhere,
+      // and a stopped one never comes back (a start may arrive after its stop).
+      const k = str(e.k, 41);
+      if (!/^[A-Za-z0-9_-]{4,40}$/.test(k)) break;
+      if (e.off === true) { delete state.timers[k]; state.stopped.add(k); break; }
+      const end = num(e.end), minutes = num(e.min), step = num(e.i);
+      if (end === null || Math.abs(end - Date.now()) > 25 * 3600_000 || state.stopped.has(k) || state.timers[k]) break;
+      if (Object.keys(state.timers).length >= MAX_TIMERS) break;
+      state.timers[k] = {
+        step: step !== null && Number.isInteger(step) && step >= 0 && step < state.done.length ? step : null,
+        title: str(e.title, 60).trim(), minutes: minutes !== null && minutes > 0 ? Math.min(minutes, 24 * 60) : 0, end, by,
+      };
       break;
     }
     case 'leave': {
@@ -144,6 +164,32 @@ function overview(list, ingCount) {
   });
 }
 
+/** The parts of the method ("Päckchen", "Glasur"), in order: { title, start }. Older orguys versions send none. */
+function sections(list, stepCount) {
+  const out = [];
+  for (const x of Array.isArray(list) ? list.slice(0, 40) : []) {
+    const start = num(x?.start), title = str(x?.title, 80).trim();
+    if (title && Number.isInteger(start) && start < stepCount && start > (out.length ? out[out.length - 1].start : -1)) out.push({ title, start });
+  }
+  return out;
+}
+
+/** Heading of the part step `i` belongs to, or null. */
+export const sectionAt = (r, i) => r.sections.filter((s) => s.start <= i).pop() || null;
+
+/** "Salat: Radicchio …" → "Radicchio …" below the heading "Salat". */
+export function withoutHeading(text, title) {
+  if (!title || !text.toLowerCase().startsWith(`${title.toLowerCase()}:`)) return text;
+  const rest = text.slice(title.length + 1).trim();
+  return rest ? rest[0].toUpperCase() + rest.slice(1) : text;
+}
+
+/** The same for a note under an ingredient: "Salat · entkernt" → "entkernt". */
+export function withoutPart(note, title) {
+  const [head, ...rest] = note.split(' · ');
+  return title && head.trim().toLowerCase() === title.toLowerCase() ? rest.join(' · ') : note;
+}
+
 /** The English version orguys can send along (same order as the German texts), or null. */
 function english(en, stepCount, ingCount, overviewCount = 0) {
   if (!en || typeof en !== 'object') return null;
@@ -161,6 +207,7 @@ function english(en, stepCount, ingCount, overviewCount = 0) {
     lines: Array.from({ length: stepCount }, (_, i) =>
       (Array.isArray(lines[i]) ? lines[i].slice(0, 20).map((l) => str(l, 600)).filter(Boolean) : [])),
     overview: Array.from({ length: overviewCount }, (_, i) => (Array.isArray(en.overview) ? str(en.overview[i], 200) : '')),
+    sections: Array.isArray(en.sections) ? en.sections.slice(0, 40).map((x) => str(x, 80).trim()) : [],
   };
 }
 
@@ -182,6 +229,7 @@ export function inLanguage(r, lang) {
     steps: r.steps.map((s, i) => e.steps[i] || s),
     layout: r.layout.map((l, i) => ({ ...l, lines: e.lines[i].length ? e.lines[i] : e.steps[i] ? [e.steps[i]] : l.lines })),
     overview: r.overview && r.overview.map((o, i) => ({ ...o, note: e.overview?.[i] || o.note })),
+    sections: r.sections.map((x, i) => ({ ...x, title: e.sections[i] || x.title })),
   };
 }
 

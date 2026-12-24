@@ -57,7 +57,15 @@
         </div>
 
         <div class="card">
-          <div class="row"><h2 data-i18n="steps">Schritte</h2><span id="progress" class="muted small"></span></div>
+          <div class="row"><h2 data-i18n="steps">Schritte</h2>
+            <span class="row-right"><span id="progress" class="muted small"></span>
+              <button id="new-timer" type="button" class="small-button" aria-expanded="false" aria-controls="timer-form" data-i18n="newTimer">+ Timer</button></span></div>
+          <form id="timer-form" class="timer-form" hidden autocomplete="off" novalidate>
+            <input id="timer-name" maxlength="60" placeholder="Wofür? (optional)" data-i18n-placeholder="timerName" aria-label="Wofür?" data-i18n-aria="timerName">
+            <div id="timer-presets" class="presets"></div>
+            <div class="own"><input id="timer-minutes" inputmode="decimal" maxlength="5" placeholder="Minuten" data-i18n-placeholder="minutes" aria-label="Minuten" data-i18n-aria="minutes">
+              <button type="submit" class="primary" data-i18n="timerGo">Starten</button></div>
+          </form>
           <ol id="steps" class="steps"></ol>
         </div>
       </div>
@@ -69,7 +77,7 @@
       </div>
     </section>
 
-    <div id="timers" class="timerbar" role="status" aria-live="polite" hidden></div>
+    <div id="timers" class="timerbar" role="group" aria-label="Timer" aria-live="off" hidden></div>
 
     <footer class="muted small" data-i18n="footer">
       Ende-zu-Ende verschlüsselt: Der Schlüssel steht nur im Link, der Server sieht keine Inhalte.

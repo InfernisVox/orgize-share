@@ -1,12 +1,13 @@
 // The page friends open: /k/<session id>#<key>. Decrypts the recipe, shows it, and keeps the
 // steps and servings in sync with everyone else (Server-Sent Events). All text goes in via
 // textContent, never as HTML.
-import { apply, avatar, clock, duration, emptyState, importKey, inLanguage, ingredientTotals, totalLine, open, randomName, scaledAmount, seal, tokenRef } from './crypto.js';
+import { apply, avatar, clock, duration, emptyState, importKey, inLanguage, ingredientTotals, totalLine, open, randomName, scaledAmount, seal, sectionAt, tokenRef, withoutHeading, withoutPart } from './crypto.js';
+import { countedNames, scaleNote, scaleText } from './amounts.js';
 import { lang, setLang, t, translatePage } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const id = location.pathname.split('/').filter(Boolean)[1] || '';
-// What this browser keeps for a session (key, sign-in token, name, timers): in localStorage, so a phone
+// What this browser keeps for a session (key, sign-in token, name): in localStorage, so a phone
 // that reloads or discards the tab while cooking stays in. Each entry ends with the session (24 h at most)
 // and is deleted once the session is over or this browser was removed.
 const DAY = 24 * 60 * 60 * 1000;
@@ -122,14 +123,22 @@ async function handle(index, blob) {
   }
 }
 
+const unsent = [];
 async function send(event, retried = false) {
   if (!key || state.ended) return;
-  const blob = await seal(key, { ...event, by: myName() });
-  const res = await fetch('/api/session', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, blob }),
-  });
+  const blob = await seal(key, { by: myName(), ...event });
+  let res;
+  try {
+    res = await fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, blob }),
+    });
+  } catch {
+    // Offline: a timer already runs here, the others get it as soon as there is a connection again.
+    if (event.t === 'timer') unsent.push({ by: myName(), ...event });
+    return;
+  }
   if (res.ok) {
     const { index } = await res.json();
     await handle(index, blob);
@@ -146,7 +155,7 @@ function gone() {
   state.ended = true;
   source?.close();
   stopAllTimers();
-  kept.drop('key', 'token', 'timers');
+  kept.drop('key', 'token');
   status('ended', 'off');
   render();
 }
@@ -176,7 +185,7 @@ function removed() {
   source?.close();
   state.ended = true;
   stopAllTimers();
-  kept.drop('key', 'token', 'timers');
+  kept.drop('key', 'token');
   $('recipe').hidden = true;
   $('login').hidden = true;
   status('removedPill', 'off');
@@ -186,7 +195,7 @@ function removed() {
 function ended() {
   $('login').hidden = true;
   status('ended', 'off');
-  kept.drop('key', 'token', 'timers');
+  kept.drop('key', 'token');
   message('expiredTitle', 'expiredText');
 }
 
@@ -221,12 +230,14 @@ const el = (tag, cls, text) => {
 function stepCard(r, i, current) {
   const done = state.done[i];
   const layout = r.layout[i];
+  const factor = state.servings / r.servings;
+  const lines = stepLines(r, i);
   const li = el('li', `step${done ? ' done' : current ? ' current' : ''}`);
   const card = el('button', 'card-button');
   card.type = 'button';
   card.disabled = state.ended;
   card.setAttribute('aria-pressed', String(done));
-  card.setAttribute('aria-label', t('stepAria', i + 1, text(r, i), done));
+  card.setAttribute('aria-label', t('stepAria', i + 1, lines.join(' · '), done));
   card.addEventListener('click', () => {
     state.done[i] = !state.done[i]; // optimistic
     state.doneBy[i] = state.done[i] ? myName() : '';
@@ -250,19 +261,20 @@ function stepCard(r, i, current) {
       if (amount) line.append(el('b', '', amount), ' ');
       line.append(ing.name || ing.text);
       row.append(line);
-      if (ing.note) row.append(el('span', 'note', ing.note));
+      const note = withoutPart(scaleNote(ing.note, ing.unit, factor, lang), sectionAt(r, i)?.title);
+      if (note) row.append(el('span', 'note', note));
       ings.append(row);
     }
     card.append(ings, el('span', 'rule'));
   }
 
   const what = el('span', 'what');
-  if (layout.lines.length > 1) {
+  if (lines.length > 1) {
     const list = el('span', 'lines');
-    for (const l of layout.lines) list.append(el('span', 'line', l));
+    for (const l of lines) list.append(el('span', 'line', l));
     what.append(list);
   } else {
-    what.append(el('span', 'text', layout.lines[0]));
+    what.append(el('span', 'text', lines[0]));
   }
   if (layout.minutes || layout.passive) {
     const badges = el('span', 'badges');
@@ -282,21 +294,29 @@ function stepCard(r, i, current) {
   card.append(what);
   li.append(card);
   // Timer only where the recipe names a time itself. A button of its own: the card already ticks the step.
-  const tm = timers[i];
-  if (layout.timer && !state.ended && (!done || tm)) {
+  const running = stepTimer(i);
+  if (layout.timer && !state.ended && (!done || running)) {
     li.classList.add('has-timer');
-    const b = el('button', `timer-button${tm ? (tm.rang ? ' rang' : ' running') : ''}`);
+    const b = el('button', 'timer-button');
     b.type = 'button';
     b.dataset.timer = String(i);
     b.dataset.minutes = String(layout.timer);
-    b.addEventListener('click', () => (timers[i] ? stopTimer(i) : startTimer(i, layout.timer)));
-    timerLabel(b, i, layout.timer);
+    b.addEventListener('click', () => {
+      const now = stepTimer(i);
+      if (now) stopTimer(now[0]); else startTimer({ step: i, minutes: layout.timer });
+    });
+    timerLabel(b);
     li.append(b);
   }
   return li;
 }
 
-const text = (r, i) => r.layout[i].lines.join(' · ');
+/** What step `i` says: amounts for the chosen servings, without the heading its part already shows. */
+function stepLines(r, i) {
+  const counts = countedNames(r.ingredients), title = sectionAt(r, i)?.title;
+  return r.layout[i].lines.map((l, k) =>
+    scaleText(k === 0 ? withoutHeading(l, title) : l, state.servings / r.servings, { counts, lang }));
+}
 
 /** The recipe in this person's language (English only where orguys sent it along). */
 const shownRecipe = () => inLanguage(state.recipe, lang);
@@ -334,7 +354,7 @@ function render() {
     if (total.note) {
       const note = document.createElement('span');
       note.className = 'note';
-      note.textContent = total.note;
+      note.textContent = scaleNote(total.note, total.amounts[0]?.unit, state.servings / r.servings, lang);
       li.append(note);
     }
     items.push(li);
@@ -343,7 +363,15 @@ function render() {
 
   const next = state.done.indexOf(false);
   $('steps').classList.toggle('plain', !r.hasLayout);
-  $('steps').replaceChildren(...r.steps.map((text, i) => stepCard(r, i, i === next)));
+  $('steps').replaceChildren(...r.steps.flatMap((_, i) => {
+    const part = r.sections.find((x) => x.start === i);
+    const card = stepCard(r, i, i === next);
+    if (!part) return [card];
+    const head = el('li', 'divider', part.title);
+    head.setAttribute('role', 'heading'); head.setAttribute('aria-level', '3');
+    return [head, card];
+  }));
+  $('new-timer').hidden = state.ended;
   const n = state.done.filter(Boolean).length;
   $('progress').textContent = `${n} / ${r.steps.length}`;
 }
@@ -357,11 +385,16 @@ function listen(from) {
   source?.close();
   nextIndex = from;
   source = new EventSource(`/api/stream?id=${encodeURIComponent(id)}&from=${from}`);
-  source.onopen = () => { if (!state.ended) status('live', 'live'); };
+  source.onopen = () => {
+    if (state.ended) return;
+    status('live', 'live');
+    for (const e of unsent.splice(0)) send(e);
+  };
   source.onmessage = async (ev) => {
     nextIndex = Math.max(nextIndex, Number(ev.lastEventId) + 1);
     await handle(Number(ev.lastEventId), ev.data);
     render();
+    updateTimers();
   };
   source.addEventListener('gone', gone);
   source.onerror = () => {
@@ -407,6 +440,8 @@ async function start(retried = false) {
     if (!retried && await signInAgain(await res.json().catch(() => ({})))) return start(true);
     return;
   }
+  const date = Date.parse(res.headers.get('date') || '');
+  if (Math.abs(date - Date.now()) > 3000) clockOffset = date - Date.now(); // the header has whole seconds only
   const data = res.ok ? await res.json() : { gone: true, events: [] };
   $('login').hidden = true;
   if (data.gone) { ended(); return; }
@@ -434,83 +469,121 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---- timers ----
-// Run in this browser (not shared). They survive a reload; the screen stays on while one runs
-// (where the browser allows it), and when one is done the page rings and vibrates.
+// Shared: `state.timers` comes out of the session's events like the ticks, so every device counts down to the
+// same moment, and stopping or confirming one anywhere removes it everywhere. As many at once as needed.
 
-const timers = kept.get('timers') || {}; // step index → { end, minutes, rang }
-const saveTimers = () => kept.set('timers', timers);
 let audio;
 let wakeLock = null;
 let ringing = null;
+let rang = new Set(); // finished ones already announced here
+/** This phone's clock may be off; the server's is the one the devices share. */
+let clockOffset = 0;
+const now = () => Date.now() + clockOffset;
+const secondsLeft = (tm) => (tm.end - now()) / 1000;
+/** [id, timer], the next to finish first. */
+const allTimers = () => Object.entries(state.timers).sort((a, b) => a[1].end - b[1].end);
+const stepTimer = (i) => allTimers().find(([, tm]) => tm.step === i);
 
-function startTimer(i, minutes) {
+function timerEvent(event) {
+  apply(state, { by: myName(), ...event }); // shown at once; the event coming back changes nothing
+  render();
+  updateTimers();
+  send(event);
+}
+
+function startTimer({ step = null, minutes, title = '' }) {
   unlockAudio();
-  timers[i] = { end: Date.now() + minutes * 60_000, minutes, rang: false };
-  saveTimers();
-  render();
-  updateTimers();
+  timerEvent({ t: 'timer', k: crypto.randomUUID(), ...(step === null ? {} : { i: step }), ...(title ? { title } : {}),
+    end: Math.round(now() + minutes * 60_000), min: minutes });
 }
 
-function stopTimer(i) {
-  delete timers[i];
-  saveTimers();
-  render();
-  updateTimers();
-}
+const stopTimer = (k) => timerEvent({ t: 'timer', k, off: true });
 
 function stopAllTimers() {
-  for (const k of Object.keys(timers)) delete timers[k];
+  state.timers = {};
   updateTimers();
 }
 
-function stepTitle(i) {
-  const lines = shownRecipe()?.layout[i]?.lines || [];
-  return `${t('step', Number(i) + 1)}${lines[0] ? ` · ${lines[0]}` : ''}`;
+function timerTitle(tm) {
+  if (tm.step === null) return tm.title || `Timer ${duration(Math.max(1, Math.round(tm.minutes)))}`;
+  const line = state.recipe ? stepLines(shownRecipe(), tm.step)[0] : '';
+  return `${t('step', tm.step + 1)}${line ? ` · ${line}` : ''}`;
 }
 
-function timerLabel(b, i, minutes) {
-  const tm = timers[i];
-  if (!tm) { b.textContent = `▶ Timer ${duration(minutes)}`; b.setAttribute('aria-label', t('timerStart', duration(minutes))); return; }
-  b.textContent = tm.rang ? t('timerDone') : `⏱ ${clock((tm.end - Date.now()) / 1000)}`;
-  b.setAttribute('aria-label', tm.rang ? t('timerDoneAria') : t('timerStop'));
+function timerLabel(b) {
+  const tm = stepTimer(Number(b.dataset.timer))?.[1], d = duration(Number(b.dataset.minutes));
+  const done = tm && secondsLeft(tm) <= 0;
+  b.className = `timer-button${tm ? (done ? ' rang' : ' running') : ''}`;
+  b.textContent = !tm ? `▶ Timer ${d}` : done ? t('timerDone') : `⏱ ${clock(secondsLeft(tm))}`;
+  b.setAttribute('aria-label', !tm ? t('timerStart', d) : done ? t('timerDoneAria') : t('timerStop'));
 }
 
 /** Once a second: countdowns, the bar at the bottom, ringing. */
 function updateTimers() {
-  let changed = false;
-  for (const tm of Object.values(timers)) {
-    if (!tm.rang && tm.end <= Date.now()) { tm.rang = true; changed = true; }
-  }
-  if (changed) { saveTimers(); render(); }
-  for (const b of document.querySelectorAll('[data-timer]')) {
-    const i = b.dataset.timer;
-    timerLabel(b, i, Number(b.dataset.minutes));
-  }
+  const entries = allTimers();
+  const finished = entries.filter(([, tm]) => secondsLeft(tm) <= 0);
+  for (const b of document.querySelectorAll('[data-timer]')) timerLabel(b);
   const bar = $('timers');
-  const entries = Object.entries(timers).sort((a, b) => a[1].end - b[1].end);
   bar.hidden = entries.length === 0;
-  bar.replaceChildren(...entries.map(([i, tm]) => {
-    const row = el('div', `timer-chip${tm.rang ? ' rang' : ''}`);
-    row.append(el('span', 'timer-icon', tm.rang ? '🔔' : '⏱'), el('span', 'timer-title', stepTitle(i)),
-      el('span', 'timer-left', tm.rang ? t('timerLeftDone') : clock((tm.end - Date.now()) / 1000)));
-    const x = el('button', 'timer-stop', tm.rang ? 'OK' : '✕');
-    x.type = 'button';
-    x.setAttribute('aria-label', tm.rang ? t('timerConfirm') : t('timerStop'));
-    x.addEventListener('click', () => stopTimer(i));
-    row.append(x);
-    return row;
-  }));
-  const anyRang = entries.some(([, tm]) => tm.rang);
-  if (anyRang && !ringing) ring();
-  if (!anyRang && ringing) { clearInterval(ringing); ringing = null; }
-  document.title = anyRang ? t('timerTitle') : state.recipe ? `${shownRecipe().title} · ${t('cooking')}` : t('pageTitle');
-  keepAwake(entries.some(([, tm]) => !tm.rang));
+  bar.classList.toggle('many', entries.length > 2);
+  // Rows stay in place while only the time changes, so a tap never lands on a button that was just replaced.
+  const rows = `${lang}|${state.servings}|${entries.map(([k, tm]) => `${k}:${secondsLeft(tm) <= 0}`).join()}`;
+  if (bar.dataset.rows !== rows) {
+    bar.dataset.rows = rows;
+    bar.replaceChildren(...entries.map(([k, tm]) => {
+      const done = secondsLeft(tm) <= 0;
+      const row = el('div', `timer-chip${done ? ' rang' : ''}`);
+      row.append(el('span', 'timer-icon', done ? '🔔' : '⏱'), el('span', 'timer-title', timerTitle(tm)));
+      if (tm.by && tm.by !== myName()) row.append(el('span', 'timer-by', t('timerBy', tm.by)));
+      const left = el('span', 'timer-left', done ? t('timerLeftDone') : '');
+      if (!done) left.dataset.left = k;
+      const x = el('button', 'timer-stop', done ? 'OK' : '✕');
+      x.type = 'button';
+      x.setAttribute('aria-label', `${done ? t('timerConfirm') : t('timerStop')}: ${timerTitle(tm)}`);
+      x.addEventListener('click', () => stopTimer(k));
+      row.append(left, x);
+      return row;
+    }));
+  }
+  for (const s of bar.querySelectorAll('[data-left]')) s.textContent = clock(secondsLeft(state.timers[s.dataset.left]));
+  // Rings for each one that finishes, but not for one that ended long before this page was opened.
+  const fresh = finished.filter(([k, tm]) => !rang.has(k) && secondsLeft(tm) > -120);
+  rang = new Set(finished.map(([k]) => k));
+  if (fresh.length) ring();
+  if (!finished.length && ringing) { clearInterval(ringing); ringing = null; }
+  document.title = finished.length ? t('timerTitle') : state.recipe ? `${shownRecipe().title} · ${t('cooking')}` : t('pageTitle');
+  keepAwake(entries.length > finished.length);
 }
 setInterval(updateTimers, 1000);
 
-// iOS only plays sound from a page that started audio during a tap: done when a timer is started.
+$('timer-presets').append(...[1, 3, 5, 8, 10, 15, 20, 30].map((m) => {
+  const b = el('button', 'small-button', `${m} min`);
+  b.type = 'button';
+  b.addEventListener('click', () => freeTimer(m));
+  return b;
+}));
+function showTimerForm(on) {
+  $('timer-form').hidden = !on;
+  $('new-timer').setAttribute('aria-expanded', String(on));
+}
+function freeTimer(minutes) {
+  startTimer({ minutes, title: $('timer-name').value.trim().slice(0, 60) });
+  $('timer-name').value = ''; $('timer-minutes').value = '';
+  showTimerForm(false);
+}
+$('new-timer').addEventListener('click', () => showTimerForm($('timer-form').hidden));
+$('timer-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const m = Number($('timer-minutes').value.trim().replace(',', '.'));
+  if (m > 0 && m <= 24 * 60) freeTimer(m); else $('timer-minutes').focus();
+});
+
+// Phones only play sound from a page that started audio during a tap. Any tap will do, because
+// the timer that rings may have been started on another device.
+document.addEventListener('click', unlockAudio, { capture: true });
 function unlockAudio() {
   try {
+    if (audio?.state === 'running') return;
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume();
     const b = audio.createBuffer(1, 1, 22050);
@@ -536,6 +609,7 @@ function beep() {
 
 /** Rings every 1.5 s until confirmed (at most 2 minutes). */
 function ring() {
+  if (ringing) clearInterval(ringing);
   let n = 0;
   const once = () => { beep(); navigator.vibrate?.([200, 100, 200]); };
   once();
